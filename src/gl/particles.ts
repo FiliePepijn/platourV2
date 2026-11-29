@@ -30,7 +30,7 @@ export function createParticles(count: number, shapes: Shape[]) {
     turbulence: uniform(0),
     snap: uniform(0),
     pointer: uniform(new THREE.Vector3(99, 99, 0)),
-    pointerForce: uniform(1),
+    pointerForce: uniform(0),
     glow: uniform(1),
     scan: uniform(0),
     size: uniform(0.011),
@@ -63,8 +63,10 @@ export function createParticles(count: number, shapes: Shape[]) {
     const strength = u.turbulence.mul(3.2).add(travel.mul(5.5))
 
     const away = position.xy.sub(u.pointer.xy)
-    const near = max(float(1).sub(length(away).div(0.5)), 0)
-    const push = vec3(away.normalize(), seed.sub(0.5).mul(2)).mul(near.mul(near).mul(18).mul(u.pointerForce))
+    const near = max(float(1).sub(length(away).div(0.45)), 0)
+    // Only some nearby dots get a kick; the others keep the model visible under the cursor.
+    const scatter = smoothstep(0.55, 0.9, hash(instanceIndex.add(4831)))
+    const push = vec3(away.normalize(), seed.sub(0.5).mul(2)).mul(near.mul(near).mul(scatter).mul(240).mul(u.pointerForce))
 
     // Pull the dot toward that home each frame, like a tiny spring.
     const spring = target.xyz.sub(position.xyz).mul(seed.mul(14).add(16))

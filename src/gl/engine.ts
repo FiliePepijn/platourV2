@@ -31,7 +31,7 @@ export async function startStory(host: HTMLElement, signal: AbortSignal, onProgr
 
   const webgpu = (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend === true
   // Use fewer dots on smaller screens or when the browser uses the WebGL2 fallback.
-  const count = mobile.matches ? 45_000 : webgpu ? 140_000 : 70_000
+  const count = mobile.matches ? 60_000 : webgpu ? 280_000 : 190_000
   console.info(`[story] backend: ${webgpu ? 'WebGPU' : 'WebGL2'}, particles: ${count}`)
   host.dataset.backend = webgpu ? 'webgpu' : 'webgl2'
 
@@ -110,10 +110,26 @@ export async function startStory(host: HTMLElement, signal: AbortSignal, onProgr
   })()
 
   const pointer = new THREE.Vector2(9, 9)
+  let pointerSpeed = 0
+  let lastPointerX = 0
+  let lastPointerY = 0
+  let lastPointerAt = 0
   const onPointer = (e: PointerEvent) => {
+    const elapsed = e.timeStamp - lastPointerAt
+    if (lastPointerAt && elapsed > 0 && elapsed < 250) {
+      const distance = Math.hypot(e.clientX - lastPointerX, e.clientY - lastPointerY)
+      pointerSpeed = Math.max(pointerSpeed, Math.min(distance / Math.max(elapsed, 8), 2))
+    }
+    lastPointerX = e.clientX
+    lastPointerY = e.clientY
+    lastPointerAt = e.timeStamp
     pointer.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1)
   }
-  const onLeave = () => pointer.set(9, 9)
+  const onLeave = () => {
+    pointer.set(9, 9)
+    lastPointerAt = 0
+    pointerSpeed = 0
+  }
   window.addEventListener('pointermove', onPointer, { passive: true })
   window.addEventListener('pointerup', onLeave, { passive: true })
   document.documentElement.addEventListener('pointerleave', onLeave)
@@ -196,6 +212,10 @@ export async function startStory(host: HTMLElement, signal: AbortSignal, onProgr
     ray.setFromCamera(pointer, camera)
     if (!still && pointer.x <= 1 && ray.ray.intersectPlane(plane, hit)) u.pointer.value.copy(group.worldToLocal(hit))
     else u.pointer.value.set(99, 99, 0)
+    // Only movement throws dots; a still cursor applies no force or lasting empty spot.
+    u.pointerForce.value = Math.min(Math.max(pointerSpeed - 0.08, 0) * 3, 6)
+    pointerSpeed = damp(pointerSpeed, 0, 10, delta)
+    if (pointerSpeed < 0.08) pointerSpeed = 0
 
     post.aberration.value = still ? 0 : 0.12 + clamp(speed * 0.55, 0, 1.4)
 
