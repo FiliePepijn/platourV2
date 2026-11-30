@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu'
 import {
   Fn, float, vec2, vec3, vec4, uniform, instancedArray, instanceIndex, hash, mix, smoothstep,
-  mx_noise_vec3, uv, color, length, max, sin, step,
+  mx_noise_vec3, uv, color, length, max, sin, step, dot,
 } from 'three/tsl'
+import { HOVER } from './hover'
 import type { Shape } from './shapes'
 
 /** `shapes` holds one entry per chapter, in story order; repeats share a buffer. */
@@ -18,10 +19,11 @@ export function createParticles(count: number, shapes: Shape[]) {
   const velocities = instancedArray(count, 'vec4')
   const particleColors = instancedArray(count, 'vec4')
   // Store every shape's home positions on the GPU. The dots keep their order between shapes.
-  const buffers = new Map(shapes.map((data) => [data, instancedArray(new Float32Array(data), 'vec4')]))
-  const colorBuffers = new Map(shapes.filter((shape) => shape.colors).map((shape) => [
-    shape, instancedArray(new Float32Array(shape.colors!), 'vec4'),
-  ]))
+  // The WebGL2 fallback writes every buffer a pass touches back out, and allows only four. Reading
+  // these through a texture (PBO) keeps them out of that count. WebGPU ignores the flag.
+  const readOnly = (data: Float32Array) => instancedArray(new Float32Array(data), 'vec4').setPBO(true)
+  const buffers = new Map(shapes.map((data) => [data, readOnly(data)]))
+  const colorBuffers = new Map(shapes.filter((shape) => shape.colors).map((shape) => [shape, readOnly(shape.colors!)]))
 
   const u = {
     blend: uniform(0),
@@ -29,10 +31,21 @@ export function createParticles(count: number, shapes: Shape[]) {
     time: uniform(0),
     turbulence: uniform(0),
     snap: uniform(0),
-    pointer: uniform(new THREE.Vector3(99, 99, 0)),
+    // The cursor as a ray through the cloud, plus its movement, all in the cloud's local space.
+    rayOrigin: uniform(new THREE.Vector3()),
+    rayDirection: uniform(new THREE.Vector3(0, 0, -1)),
+    pointerVelocity: uniform(new THREE.Vector3()),
+    pointerRadius: uniform(0.45),
     pointerForce: uniform(0),
+    burst: uniform(HOVER.burst),
+    sweep: uniform(HOVER.sweep),
+    scatter: uniform(HOVER.scatter),
+    driftTime: uniform(HOVER.driftTime),
+    hold: uniform(HOVER.hold),
+    glide: uniform(HOVER.glide),
+    swirl: uniform(HOVER.swirl),
+    whitening: uniform(HOVER.whitening),
     glow: uniform(1),
-    scan: uniform(0),
     size: uniform(0.011),
     tintA: uniform(new THREE.Color('#ff7a00')),
     tintB: uniform(new THREE.Color('#ff7a00')),
@@ -59,25 +72,41 @@ export function createParticles(count: number, shapes: Shape[]) {
     const target = vec4(shape.xyz.add(vec3(unique, crawl, 0)), shape.w)
     const travel = m.mul(m.oneMinus()).mul(4)
 
-    const noise = mx_noise_vec3(position.xyz.mul(1.35).add(vec3(0, 0, u.time.mul(0.22))))
-    const strength = u.turbulence.mul(3.2).add(travel.mul(5.5))
+    // Measure from the line under the cursor, so the dots you see there are the ones that move,
+    // however deep they sit and however the cloud is turned.
+    const offset = position.xyz.sub(u.rayOrigin)
+    const away = offset.sub(u.rayDirection.mul(dot(offset, u.rayDirection)))
+    const distance = length(away)
+    const near = max(float(1).sub(distance.div(u.pointerRadius)), 0)
+    const hit = near.mul(near).mul(u.pointerForce)
+    // Every dot under the cursor reacts, some harder than others, so the burst stays ragged.
+    const weight = hash(instanceIndex.add(4831)).mul(1.2).add(0.4)
+    const jitter = vec3(hash(instanceIndex.add(11)), hash(instanceIndex.add(23)), hash(instanceIndex.add(37))).sub(0.5)
+    const outward = away.div(max(distance, 0.001))
+    // Burst away from the cursor and get swept along with its movement.
+    const push = outward.add(jitter.mul(u.scatter)).mul(u.pointerRadius.mul(u.burst))
+      .add(u.pointerVelocity.mul(u.sweep))
+      .mul(hit.mul(weight))
 
-    const away = position.xy.sub(u.pointer.xy)
-    const near = max(float(1).sub(length(away).div(0.45)), 0)
-    // Only some nearby dots get a kick; the others keep the model visible under the cursor.
-    const scatter = smoothstep(0.55, 0.9, hash(instanceIndex.add(4831)))
-    const push = vec3(away.normalize(), seed.sub(0.5).mul(2)).mul(near.mul(near).mul(scatter).mul(240).mul(u.pointerForce))
+    // A hit dot stays loose for a moment (kept in velocity.w): it drifts, then finds its way home.
+    const cooled = velocity.w.mul(float(0.5).pow(u.delta.div(u.driftTime)))
+    const loose = max(cooled, hit.mul(2).min(1))
+    const hold = mix(float(1), u.hold, loose)
+
+    const noise = mx_noise_vec3(position.xyz.mul(1.35).add(vec3(0, 0, u.time.mul(0.22))))
+    const strength = u.turbulence.mul(3.2).add(travel.mul(5.5)).add(loose.mul(u.swirl))
 
     // Pull the dot toward that home each frame, like a tiny spring.
-    const spring = target.xyz.sub(position.xyz).mul(seed.mul(14).add(16))
+    const spring = target.xyz.sub(position.xyz).mul(seed.mul(14).add(16)).mul(hold)
     const acceleration = spring.add(noise.mul(strength)).add(push)
 
-    const damping = float(0.86).pow(u.delta.mul(60))
+    const damping = mix(float(0.86), u.glide, loose).pow(u.delta.mul(60))
     // Remember this frame's movement so the next frame starts where the dot left off.
     const nextVelocity = velocity.xyz.add(acceleration.mul(u.delta)).mul(damping)
     const simulated = position.xyz.add(nextVelocity.mul(u.delta))
 
     velocity.xyz.assign(mix(nextVelocity, vec3(0), u.snap))
+    velocity.w.assign(loose.mul(u.snap.oneMinus()))
     position.xyz.assign(mix(simulated, target.xyz, u.snap))
     position.w.assign(mix(position.w, target.w, mix(float(0.08), float(1), u.snap)))
     particleColors.element(instanceIndex).xyz.assign(mix(fromTint, toTint, step(0.5, m)))
@@ -99,15 +128,14 @@ export function createParticles(count: number, shapes: Shape[]) {
   material.scaleNode = vec2(u.size.mul(seed.mul(seed).mul(1.5).add(0.45)))
 
   const heat = smoothstep(0.25, 2.6, speed)
-  const band = smoothstep(0, 0.1, point.y.sub(u.time.mul(0.28).fract().mul(2.8).sub(1.4)).abs()).oneMinus().mul(u.scan)
   // Colour switches with each particle's departure, so colours do not muddy together.
   const tint = particleColors.toAttribute().xyz
   const base = mix(tint.mul(0.28), tint, smoothstep(0.1, 0.65, point.w))
-  const hot = mix(base, mix(tint, color('#ffffff'), 0.7), max(smoothstep(0.82, 1, point.w), heat.mul(0.7)))
-  material.colorNode = mix(hot, color('#fff1e0'), band.mul(0.35))
+  const hot = mix(base, mix(tint, color('#ffffff'), 0.7), max(smoothstep(0.82, 1, point.w), heat.mul(u.whitening)))
+  material.colorNode = hot
 
   const disc = smoothstep(0.12, 0.5, length(uv().sub(0.5))).oneMinus()
-  material.opacityNode = disc.mul(point.w.mul(0.55).add(0.1).add(band.mul(0.12))).mul(u.glow)
+  material.opacityNode = disc.mul(point.w.mul(0.55).add(0.1)).mul(u.glow)
 
   const object = new THREE.Sprite(material)
   object.count = count

@@ -3,6 +3,7 @@ import { BRAND, CHAPTERS, type Chapter, type Pose } from '../story/chapters'
 import { createShapes } from './shapes'
 import { createParticles } from './particles'
 import { createPost } from './post'
+import { HOVER } from './hover'
 import { createScrollStory } from '../story/scroll'
 
 const { clamp, lerp, damp, smoothstep } = THREE.MathUtils
@@ -139,8 +140,11 @@ export async function startStory(host: HTMLElement, signal: AbortSignal, onProgr
   const timer = new THREE.Timer()
   timer.connect(document)
   const ray = new THREE.Raycaster()
-  const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0)
-  const hit = new THREE.Vector3()
+  const toLocal = new THREE.Matrix4()
+  const lastPointer = new THREE.Vector2(9, 9)
+  const sweep = new THREE.Vector3()
+  const inverseTurn = new THREE.Quaternion()
+  const targetSweep = new THREE.Vector3()
   let chapter = scroll.position()
   let speed = 0
 
@@ -189,7 +193,6 @@ export async function startStory(host: HTMLElement, signal: AbortSignal, onProgr
     u.snap.value = still ? 1 : 0
     u.turbulence.value = still ? 0 : lerp(from.turbulence, to.turbulence, t)
     u.glow.value = lerp(from.glow, to.glow, t) * (mobile.matches ? 0.8 : 1)
-    u.scan.value = still ? 0 : lerp(from.scan, to.scan, t)
     u.tintA.value.copy(tints[i])
     u.tintB.value.copy(tints[i + 1])
     u.crawl.value = still ? 0 : lerp(from.crawl ?? 0, to.crawl ?? 0, t)
@@ -209,11 +212,34 @@ export async function startStory(host: HTMLElement, signal: AbortSignal, onProgr
     group.rotation.set(lerp(a.rotX, b.rotX, t), lerp(a.rotY, b.rotY, t) + sway, 0)
     group.updateMatrixWorld()
 
+    // Hand the shader the cursor ray in the cloud's own space.
+    const active = !still && pointer.x <= 1
     ray.setFromCamera(pointer, camera)
-    if (!still && pointer.x <= 1 && ray.ray.intersectPlane(plane, hit)) u.pointer.value.copy(group.worldToLocal(hit))
-    else u.pointer.value.set(99, 99, 0)
+    toLocal.copy(group.matrixWorld).invert()
+    u.rayOrigin.value.copy(ray.ray.origin).applyMatrix4(toLocal)
+    u.rayDirection.value.copy(ray.ray.direction).transformDirection(toLocal)
+    // The same reach on screen in every chapter, whatever the cloud's scale.
+    u.pointerRadius.value = HOVER.radius / group.scale.x
+    u.burst.value = HOVER.burst
+    u.sweep.value = HOVER.sweep
+    u.scatter.value = HOVER.scatter
+    u.driftTime.value = HOVER.driftTime
+    u.hold.value = HOVER.hold
+    u.glide.value = HOVER.glide
+    u.swirl.value = HOVER.swirl
+    u.whitening.value = HOVER.whitening
+
+    // How fast the cursor travels, in world units per second, so dots get swept along.
+    if (active && lastPointer.x <= 1 && delta > 0) {
+      targetSweep.set((pointer.x - lastPointer.x) * halfWidth, (pointer.y - lastPointer.y) * halfHeight, 0)
+        .divideScalar(delta).clampLength(0, 8)
+    } else targetSweep.set(0, 0, 0)
+    lastPointer.copy(pointer)
+    sweep.lerp(targetSweep, 1 - Math.exp(-14 * delta))
+    u.pointerVelocity.value.copy(sweep).applyQuaternion(inverseTurn.copy(group.quaternion).invert()).divideScalar(group.scale.x)
+
     // Only movement throws dots; a still cursor applies no force or lasting empty spot.
-    u.pointerForce.value = Math.min(Math.max(pointerSpeed - 0.08, 0) * 3, 6)
+    u.pointerForce.value = active ? Math.min(Math.max(pointerSpeed - 0.04, 0) * HOVER.sensitivity, HOVER.maxForce) : 0
     pointerSpeed = damp(pointerSpeed, 0, 10, delta)
     if (pointerSpeed < 0.08) pointerSpeed = 0
 
@@ -237,6 +263,13 @@ export async function startStory(host: HTMLElement, signal: AbortSignal, onProgr
     if (live && timer.getElapsed() - liveAt > 2) governor(delta)
     frame(Math.min(delta, 1 / 30), timer.getElapsed(), scroll.position())
   })
+
+  if (import.meta.env.DEV && params.has('debug')) {
+    // Loaded on demand, so the panel never ships in the production bundle.
+    void import('./debug').then(({ createHoverDebug }) => {
+      if (!signal.aborted) signal.addEventListener('abort', createHoverDebug(), { once: true })
+    })
+  }
 
   if (import.meta.env.DEV) {
     /** Render one chapter position to an image, independent of how fast the tab is ticking. */

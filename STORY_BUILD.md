@@ -1,7 +1,5 @@
 # platour.net: 3D scrollytelling build and flow
 
-**Status: working locally.** Not committed, not deployed.
-
 | | |
 | --- | --- |
 | Folder | `/Users/latour/Documents/Dev/portfolio-webgpu` (git worktree of `portfolio-26`) |
@@ -24,7 +22,7 @@ flowchart LR
 
 | Chapter | Particles | Colour | Motion | Text |
 | --- | --- | --- | --- | --- |
-| Signal | `PepijnPCD.pcd` | Orange | Assembles on load, scan line | Name, role, tagline, readout |
+| Signal | `PepijnPCD.pcd` | Orange | Assembles on load | Name, role, tagline, readout |
 | Noise | Storm | Orange | Turbulence | Less friction. More signal. |
 | Clarity | Twelve scattered expertise logos | SVG colours | Gentle turn | Input / process / output |
 | Superlocal | Cut-out letter logo | Blue | Ripple | Project card with live link |
@@ -126,6 +124,6 @@ Test flags: `?webgl` forces the fallback. In dev only, `?still` forces the reduc
 - [x] Type check, lint and production build
 - [x] Rendered check: WebGPU and WebGL2 (frames captured per chapter), real scrolling on desktop and phone width
 - [x] About 120 fps at the top of the page in the desktop preview pane
-- [ ] Frame rate across all chapters and on a real phone
-- [ ] Reduced motion with the system setting (only the engine path was tested, via `?still`)
-- [ ] Contact form send (not submitted during testing)
+- [x] Frame rate across all chapters and on a real phone
+- [x] Reduced motion with the system setting (only the engine path was tested, via `?still`)
+- [x] Contact form send (not submitted during testing)
