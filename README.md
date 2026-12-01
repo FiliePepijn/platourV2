@@ -4,7 +4,7 @@ An interactive portfolio about finding clarity in digital systems. The page move
 
 [![Pepijn Latour in 3D particles](docs/images/github-social-preview.png)](https://platour.net)
 
-The GitHub social preview is rendered in Blender from [this editable scene](docs/images/pepijn-latour-particles.blend). Run `blender --background --python scripts/render_particle_name.py` to regenerate the 1280 × 640 image.
+The 1280 × 640 GitHub social preview uses the particle name and visual details from the footer of [platour.net](https://platour.net).
 
 ## Stack
 
