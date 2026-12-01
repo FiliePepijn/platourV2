@@ -2,9 +2,9 @@
 
 An interactive portfolio about finding clarity in digital systems. The page moves through a 3D particle story, selected design and development work, and a contact form. Visit it at [platour.net](https://platour.net).
 
-[![Pepijn Latour portfolio social preview](public/og-image.jpg)](https://platour.net)
+[![Pepijn Latour in 3D particles](docs/images/github-social-preview.png)](https://platour.net)
 
-
+The GitHub social preview is rendered in Blender from [this editable scene](docs/images/pepijn-latour-particles.blend). Run `blender --background --python scripts/render_particle_name.py` to regenerate the 1280 × 640 image.
 
 ## Stack
 
