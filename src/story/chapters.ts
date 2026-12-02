@@ -36,14 +36,14 @@ export const BRAND = '#ff7a00'
 
 // Each section gets a particle shape and a desktop/mobile pose. Card order comes from content.ts.
 const CHAPTER_DEFINITIONS: Chapter[] = [
-  { id: 'signal', label: 'Signal', shape: 'head', desktop: pose(0.44, -0.02, 1.08), mobile: pose(0, 0.42, 0.68), sway: 0, turbulence: 0.015, glow: 0.85 },
-  { id: 'clarity', label: 'Clarity', shape: 'expertise', desktop: pose(0.46, 0, 0.9, 0.08, -0.12), mobile: pose(0, 0.44, 0.55, 0.08, -0.12), sway: 0.06, turbulence: 0, glow: 0.65 },
-  { id: 'superlocal', label: 'Superlocal', shape: 'superlocal', desktop: pose(-0.5, 0, 0.8, 0.08, 0.28), mobile: pose(0, 0.44, 0.62, 0.08, 0.28), sway: 0.22, turbulence: 0.006, glow: 0.7, tint: '#2f66ff', crawl: 0.35 },
-  { id: 'sitesculpt', label: 'SiteSculpt', shape: 'sitesculpt', desktop: pose(0.45, 0, 0.95, 0.05, -0.35), mobile: pose(0, 0.44, 0.6, 0.05, -0.35), sway: 0.45, turbulence: 0.01, glow: 0.55, tint: '#1fcf86' },
-  { id: 'beatbox', label: 'BeatBox', shape: 'beatbox', desktop: pose(-0.5, 0, 0.7, 0.05, 0.3), mobile: pose(0, 0.44, 0.6, 0.05, 0.3), sway: 0.28, turbulence: 0.006, glow: 0.65, tint: '#e0482c' },
-  { id: 'wiewanneer', label: 'WieWanneer', shape: 'wiewanneer', desktop: pose(-0.5, 0, 0.78, 0.08, 0.3), mobile: pose(0, 0.44, 0.6, 0.08, 0.3), sway: 0.35, turbulence: 0.008, glow: 0.6, tint: '#818cf8' },
-  { id: 'archerstats', label: 'ArcherStats', shape: 'archerstats', desktop: pose(0.48, 0, 0.8, 0.08, -0.3), mobile: pose(0, 0.44, 0.58, 0.08, -0.3), sway: 0.35, turbulence: 0.008, glow: 0.65, tint: '#76c043' },
-  { id: 'xkill', label: 'XKill', shape: 'xkill', desktop: pose(-0.5, 0, 0.7, 0.05, 0.3), mobile: pose(0, 0.44, 0.6, 0.05, 0.3), sway: 0.28, turbulence: 0.005, glow: 0.6, tint: '#d9262e' },
+  { id: 'signal', label: 'Signal', shape: 'head', desktop: pose(0, 0.0, 1.5), mobile: pose(0, 0.42, 0.68), sway: 0, turbulence: 0.015, glow: 0.85 },
+  { id: 'clarity', label: 'Clarity', shape: 'expertise', desktop: pose(0, 0.3, 1.1, 0.08, -0.12), mobile: pose(0, 0.44, 0.55, 0.08, -0.12), sway: 0.06, turbulence: 0, glow: 0.65 },
+  { id: 'superlocal', label: 'Superlocal', shape: 'superlocal', desktop: pose(0, 0.35, 1.32, 0.08, 0.28), mobile: pose(0, 0.44, 0.62, 0.08, 0.28), sway: 0.22, turbulence: 0.006, glow: 0.7, tint: '#2f66ff', crawl: 0.35 },
+  { id: 'sitesculpt', label: 'SiteSculpt', shape: 'sitesculpt', desktop: pose(0, 0.14, 1.31, 0.05, -0.35), mobile: pose(0, 0.44, 0.6, 0.05, -0.35), sway: 0.45, turbulence: 0.01, glow: 0.55, tint: '#1fcf86' },
+  { id: 'beatbox', label: 'BeatBox', shape: 'beatbox', desktop: pose(0, 0.24, 1.28, 0.05, 0.3), mobile: pose(0, 0.44, 0.6, 0.05, 0.3), sway: 0.28, turbulence: 0.006, glow: 0.65, tint: '#e0482c' },
+  { id: 'wiewanneer', label: 'WieWanneer', shape: 'wiewanneer', desktop: pose(0, 0.18, 1.24, 0.08, 0.3), mobile: pose(0, 0.44, 0.6, 0.08, 0.3), sway: 0.35, turbulence: 0.008, glow: 0.6, tint: '#818cf8' },
+  { id: 'archerstats', label: 'ArcherStats', shape: 'archerstats', desktop: pose(0, 0.18, 1.31, 0.08, -0.3), mobile: pose(0, 0.44, 0.58, 0.08, -0.3), sway: 0.35, turbulence: 0.008, glow: 0.65, tint: '#76c043' },
+  { id: 'xkill', label: 'XKill', shape: 'xkill', desktop: pose(0, 0.26, 1.62, 0.05, 0.3), mobile: pose(0, 0.44, 0.6, 0.05, 0.3), sway: 0.28, turbulence: 0.005, glow: 0.6, tint: '#d9262e' },
   { id: 'contact', label: 'Contact', shape: 'wave', desktop: pose(0, -0.45, 1.25, 0.28, 0), mobile: pose(0, -0.4, 0.9, 0.28, 0), sway: 0.08, turbulence: 0.03, glow: 0.22 },
   { id: 'latour', label: 'Latour', shape: 'name', desktop: pose(0, 0.18, 1), mobile: pose(0, 0.22, 1), sway: 0.04, turbulence: 0.008, glow: 0.5 },
 ]
@@ -55,18 +55,11 @@ const chapterFor = (id: string): Chapter => {
   return chapter
 }
 
-const projectChapter = (id: string, index: number): Chapter => {
-  const chapter = chapterFor(id)
-  // Project cards alternate sides. Keep their particle logos on the open side.
-  const side = index % 2 === 0 ? -1 : 1
-  return { ...chapter, desktop: { ...chapter.desktop, x: Math.abs(chapter.desktop.x) * side, rotY: Math.abs(chapter.desktop.rotY) * -side } }
-}
-
 // The card arrays also set the particles' scroll order, so moving a card moves its logo.
 export const CHAPTERS: Chapter[] = [
   ...['signal', 'clarity'].map(chapterFor),
-  ...PROJECTS.map((project, index) => projectChapter(project.id, index)),
-  ...OWN_APPS.map((project, index) => projectChapter(project.id, index)),
+  ...PROJECTS.map((project) => chapterFor(project.id)),
+  ...OWN_APPS.map((project) => chapterFor(project.id)),
   chapterFor('contact'),
   chapterFor('latour'),
 ]

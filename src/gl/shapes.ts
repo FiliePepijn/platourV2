@@ -1,12 +1,13 @@
 import * as THREE from 'three/webgpu'
 import type { ShapeName } from '../story/chapters'
 
-/** Files under public/images, listed at build time (see vite.config.ts). */
-declare const __PUBLIC_FILES__: string[]
-const PUBLIC_FILES = __PUBLIC_FILES__
+export type CharacterVariants = { offset: number; variants: Float32Array[] }
 
 /** Every shape is `count` xyzw points; some also carry an RGBA colour for each point. */
-export type Shape = Float32Array & { colors?: Float32Array }
+export type Shape = Float32Array & {
+  colors?: Float32Array
+  characterVariants?: CharacterVariants[]
+}
 
 /** Small seeded generator so the cloud looks the same on every visit. */
 export function mulberry(seed: number) {
@@ -186,70 +187,59 @@ async function artworkShape(
   }, 71)
 }
 
-/** A drawing of the Superlocal logo: hand-cut blue tiles, one letter on each. */
-async function drawSuperlocal(ctx: CanvasRenderingContext2D) {
-  const font = '700 100px "Clash Display"'
-  await document.fonts.load(font, 'SUPERLOCAL').catch(() => [])
-  // letter, centre x, centre y, width, height, tilt in degrees
-  const tiles: [string, number, number, number, number, number][] = [
-    ['S', 80, 92, 54, 66, -9], ['u', 132, 96, 48, 62, 4], ['P', 186, 84, 58, 76, -4], ['E', 240, 90, 48, 62, 6], ['R', 289, 88, 48, 64, -3],
-    ['L', 82, 164, 52, 66, 5], ['O', 135, 161, 50, 62, -6], ['C', 186, 164, 50, 60, 3], ['A', 238, 160, 52, 66, -5], ['l', 290, 166, 46, 70, 8],
-  ]
-  ctx.save()
-  ctx.scale(ctx.canvas.width / 360, ctx.canvas.height / 260)
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  for (const [letter, x, y, w, h, tilt] of tiles) {
-    ctx.save()
-    ctx.translate(x, y)
-    ctx.rotate((tilt * Math.PI) / 180)
-    ctx.fillStyle = '#1b4bd8'
-    ctx.beginPath()
-    // Uneven corners, as if cut with scissors.
-    ctx.moveTo(-w / 2, -h / 2 + 2)
-    ctx.lineTo(w / 2 - 3, -h / 2)
-    ctx.lineTo(w / 2, h / 2 - 3)
-    ctx.lineTo(-w / 2 + 3, h / 2)
-    ctx.closePath()
-    ctx.fill()
-    ctx.fillStyle = '#fff'
-    ctx.font = `700 ${h * 0.82}px "Clash Display"`
-    if (letter === 'l') {
-      // The logo's last letter is a looping handwritten l.
-      ctx.strokeStyle = '#fff'
-      ctx.lineWidth = 8
-      ctx.lineCap = 'round'
-      ctx.beginPath()
-      ctx.moveTo(-12, 8)
-      ctx.bezierCurveTo(4, 2, 14, -22, 3, -22)
-      ctx.bezierCurveTo(-9, -22, -8, 8, -2, 18)
-      ctx.bezierCurveTo(2, 25, 10, 22, 14, 15)
-      ctx.stroke()
-    } else ctx.fillText(letter, 0, 3, w * 0.8)
-    ctx.restore()
+/**
+ * The Superlocal logo as particles, keeping each letter in its own contiguous particle range.
+ * Uses the supplied wordmark images so the letters never fall back to a generated typeface.
+ */
+async function superlocalShape(count: number): Promise<Shape> {
+  const files = Array.from({ length: 8 }, (_, i) => `/images/superlocal-${i + 1}.png`)
+  const characterCount = 10
+  const characterCounts = Array.from({ length: characterCount }, (_, i) => Math.floor(count / characterCount) + (i < count % characterCount ? 1 : 0))
+  const characterVariants: CharacterVariants[] = []
+  let offset = 0
+  characterCounts.forEach((characterCount) => {
+    characterVariants.push({ offset, variants: [] })
+    offset += characterCount
+  })
+
+  const initial = new Float32Array(count * 4)
+  for (let n = 0; n < files.length; n++) {
+    const image = await loadImage(files[n])
+    const characters = await superlocalVariant(characterCounts, image, n)
+    characters.forEach((homes, character) => {
+      const sorted = sortHomes(homes)
+      characterVariants[character].variants.push(sorted)
+      if (n === 0) initial.set(sorted, characterVariants[character].offset * 4)
+    })
   }
-  ctx.restore()
+
+  const shape = initial as Shape
+  shape.characterVariants = characterVariants
+  return shape
 }
 
 /**
- * The Superlocal logo as particles: tiles in blue, letters in white and a touch forward.
- * Uses /images/superlocal-logo.png when that file exists, and the drawing above when it doesn't.
+ * Orders the homes by layer, line and position, so a dot keeps roughly the same place from one
+ * variant to the next and the letters reshape instead of dissolving.
  */
-async function superlocalShape(count: number): Promise<Shape> {
+function sortHomes(homes: Float32Array) {
+  const key = (i: number) => (homes[i * 4 + 2] > 0.1 ? 200 : 0) + (homes[i * 4 + 1] > 0 ? 100 : 0) + homes[i * 4]
+  const keys = Float64Array.from({ length: homes.length / 4 }, (_, i) => key(i))
+  const order = Uint32Array.from(keys.keys()).sort((a, b) => keys[a] - keys[b])
+  const sorted = new Float32Array(homes.length)
+  order.forEach((from, to) => sorted.set(homes.subarray(from * 4, from * 4 + 4), to * 4))
+  return sorted
+}
+
+async function superlocalVariant(characterCounts: number[], original: HTMLImageElement, variant: number): Promise<Float32Array[]> {
   const canvas = document.createElement('canvas')
   canvas.width = 900
   canvas.height = 650
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!
   ctx.fillStyle = '#fff'
   ctx.fillRect(0, 0, canvas.width, canvas.height)
-  const original = PUBLIC_FILES.includes('images/superlocal-logo.png')
-    ? await loadImage('/images/superlocal-logo.png').catch(() => null)
-    : null
-  // Use the supplied logo when available; otherwise draw the same mark in code.
-  if (original) {
-    const fitted = Math.min(canvas.width / original.naturalWidth, canvas.height / original.naturalHeight)
-    ctx.drawImage(original, 0, 0, original.naturalWidth * fitted, original.naturalHeight * fitted)
-  } else await drawSuperlocal(ctx)
+  const fitted = Math.min(canvas.width / original.naturalWidth, canvas.height / original.naturalHeight)
+  ctx.drawImage(original, 0, 0, original.naturalWidth * fitted, original.naturalHeight * fitted)
 
   const w = canvas.width
   const h = canvas.height
@@ -270,27 +260,53 @@ async function superlocalShape(count: number): Promise<Shape> {
       queue.push(n)
     }
   }
-  const tiles: number[] = []
-  const letters: number[] = []
+  const visible: number[] = []
   const box = new THREE.Box2()
   const p = new THREE.Vector2()
   for (let i = 0; i < w * h; i++) {
     if (outside[i]) continue
-    ;(blue[i] ? tiles : letters).push(i)
-    box.expandByPoint(p.set(i % w, Math.floor(i / w)))
+    const x = i % w
+    const y = Math.floor(i / w)
+    visible.push(i)
+    box.expandByPoint(p.set(x, y))
   }
-  if (!tiles.length || !letters.length) throw new Error('no logo found')
+  if (box.isEmpty()) throw new Error('no logo found')
   const centre = box.getCenter(new THREE.Vector2())
   const unit = 2.5 / box.getSize(new THREE.Vector2()).x
-  return build(count, (_i, rnd, out) => {
-    const isLetter = rnd() < 0.34
-    const list = isLetter ? letters : tiles
-    const pixel = list[Math.floor(rnd() * list.length)]
-    const x = ((pixel % w) + rnd() - 0.5 - centre.x) * unit
-    const y = (centre.y - Math.floor(pixel / w) + rnd() - 0.5) * unit
-    if (isLetter) out.set(x, y, 0.14, 0.9 + rnd() * 0.1)
-    else out.set(x, y, rnd() < 0.8 ? 0.06 : -0.08 - rnd() * 0.06, 0.4 + rnd() * 0.22)
-  }, 83)
+
+  const split = centre.y
+  const rowBounds = [
+    { minX: w, maxX: 0 },
+    { minX: w, maxX: 0 },
+  ]
+  for (const pixel of visible) {
+    const x = pixel % w
+    const row = Math.floor(pixel / w) < split ? 0 : 1
+    rowBounds[row].minX = Math.min(rowBounds[row].minX, x)
+    rowBounds[row].maxX = Math.max(rowBounds[row].maxX, x)
+  }
+  const characters = Array.from({ length: 10 }, () => ({ tiles: [] as number[], letters: [] as number[] }))
+  for (const pixel of visible) {
+    const x = pixel % w
+    const row = Math.floor(pixel / w) < split ? 0 : 1
+    const bounds = rowBounds[row]
+    const column = Math.min(4, Math.floor(5 * (x - bounds.minX) / (bounds.maxX - bounds.minX + 1)))
+    const character = row * 5 + column
+    ;(blue[pixel] ? characters[character].tiles : characters[character].letters).push(pixel)
+  }
+
+  return characters.map(({ tiles, letters }, character) => {
+    if (!tiles.length && !letters.length) throw new Error(`no logo tile found for character ${character}`)
+    return build(characterCounts[character], (_i, rnd, out) => {
+      const isLetter = letters.length > 0 && rnd() < 0.34
+      const list = isLetter || !tiles.length ? letters : tiles
+      const pixel = list[Math.floor(rnd() * list.length)]
+      const x = ((pixel % w) + rnd() - 0.5 - centre.x) * unit
+      const y = (centre.y - Math.floor(pixel / w) + rnd() - 0.5) * unit
+      if (isLetter) out.set(x, y, 0.14, 0.9 + rnd() * 0.1)
+      else out.set(x, y, rnd() < 0.8 ? 0.06 : -0.08 - rnd() * 0.06, 0.4 + rnd() * 0.22)
+    }, 83 + variant * characterCounts.length + character)
+  })
 }
 
 // ---------------------------------------------------------------- procedural

@@ -50,6 +50,8 @@ export function createParticles(count: number, shapes: Shape[], options: { baseO
     tintA: uniform(new THREE.Color('#ff7a00')),
     tintB: uniform(new THREE.Color('#ff7a00')),
     crawl: uniform(0),
+    // 1 for the single frame in which a click blows the shape apart.
+    kick: uniform(0),
     launch: uniform(0),
     screenBounds: uniform(new THREE.Vector2(1, 1)),
     screenOffset: uniform(new THREE.Vector2()),
@@ -93,7 +95,7 @@ export function createParticles(count: number, shapes: Shape[], options: { baseO
 
     // A hit dot stays loose for a moment (kept in velocity.w): it drifts, then finds its way home.
     const cooled = velocity.w.mul(float(0.5).pow(u.delta.div(u.driftTime)))
-    const loose = max(cooled, hit.mul(2).min(1))
+    const loose = max(max(cooled, hit.mul(2).min(1)), u.kick)
     const hold = mix(float(1), u.hold, loose)
 
     const noise = mx_noise_vec3(position.xyz.mul(1.35).add(vec3(0, 0, u.time.mul(0.22))))
@@ -105,7 +107,10 @@ export function createParticles(count: number, shapes: Shape[], options: { baseO
 
     const damping = mix(float(0.86), u.glide, loose).pow(u.delta.mul(60))
     // Remember this frame's movement so the next frame starts where the dot left off.
-    const nextVelocity = velocity.xyz.add(acceleration.mul(u.delta)).mul(damping)
+    // A click throws every dot outwards at its own speed; the spring then brings it home.
+    const blast = position.xyz.div(max(length(position.xyz), 0.001)).add(jitter.mul(1.6))
+      .mul(weight.mul(weight).mul(3.5).add(1)).mul(u.kick)
+    const nextVelocity = velocity.xyz.add(acceleration.mul(u.delta)).mul(damping).add(blast)
     const simulated = position.xyz.add(nextVelocity.mul(u.delta))
 
     velocity.xyz.assign(mix(nextVelocity, vec3(0), u.snap))
@@ -173,8 +178,19 @@ export function createParticles(count: number, shapes: Shape[], options: { baseO
   object.count = count
   object.frustumCulled = false
 
+  /** Gives a shape new homes; the springs carry the dots over. */
+  const rehome = (shape: Shape, homes: Float32Array, offset = 0) => {
+    const node = buffers.get(shape)
+    if (!node) return
+    const attribute = node.value as THREE.StorageInstancedBufferAttribute & { pbo?: THREE.Texture }
+    ;(attribute.array as Float32Array).set(homes, offset * 4)
+    attribute.needsUpdate = true
+    // The WebGL2 fallback reads the homes through a texture.
+    if (attribute.pbo) attribute.pbo.needsUpdate = true
+  }
+
   /** One compute pass per pair of neighbouring chapters. */
   const updates = shapes.slice(1).map((to, i) => createUpdate(shapes[i], to, i + (options.passOffset ?? 0)))
 
-  return { object, updates, uniforms: u }
+  return { object, updates, uniforms: u, rehome }
 }

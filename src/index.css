@@ -1,5 +1,12 @@
 @import "tailwindcss";
 
+/* Registered as a colour so it can fade from one accent to the next. */
+@property --brand-orange {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #FF7A00;
+}
+
 @layer base {
   /* Clash Display - Variable */
   @font-face {
@@ -65,8 +72,8 @@
 /* Simple Grid Lines */
 .bg-grid-lines {
   background-image: 
-    linear-gradient(rgba(255, 122, 0, 0.15) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 122, 0, 0.15) 1px, transparent 1px);
+    linear-gradient(color-mix(in srgb, var(--brand-orange) 15%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--brand-orange) 15%, transparent) 1px, transparent 1px);
   background-size: 50px 50px;
 }
 
@@ -123,7 +130,8 @@
 }
 
 
-html { scroll-behavior: smooth; background: #121212; }
+html { scroll-behavior: smooth; background: #121212; transition: --brand-orange 0.5s ease; }
+#signal { cursor: pointer; }
 
 .story-canvas {
   /* The particle grain sits over chapter copy, below the fixed navigation. */
@@ -145,7 +153,7 @@ html { scroll-behavior: smooth; background: #121212; }
 .story-canvas--off {
   z-index: 0;
   opacity: 1;
-  background: radial-gradient(circle at 70% 40%, rgba(255, 122, 0, 0.14), transparent 55%), #121212;
+  background: radial-gradient(circle at 70% 40%, color-mix(in srgb, var(--brand-orange) 14%, transparent), transparent 55%), #121212;
 }
 
 .project-site-dialog {
@@ -187,7 +195,7 @@ html { scroll-behavior: smooth; background: #121212; }
   justify-content: space-between;
   gap: 1rem;
   padding: 0.75rem 1rem;
-  border-bottom: 1px solid rgba(255, 122, 0, 0.45);
+  border-bottom: 1px solid color-mix(in srgb, var(--brand-orange) 45%, transparent);
 }
 .project-site-dialog__title {
   margin: 0;
@@ -201,11 +209,11 @@ html { scroll-behavior: smooth; background: #121212; }
   font-size: 0.75rem;
   text-transform: uppercase;
 }
-.project-site-dialog__actions a { color: #ff7a00; }
+.project-site-dialog__actions a { color: var(--brand-orange); }
 .project-site-dialog__actions button {
-  border: 1px solid #ff7a00;
+  border: 1px solid var(--brand-orange);
   padding: 0.55rem 0.8rem;
-  background: #ff7a00;
+  background: var(--brand-orange);
   color: #121212;
   font: inherit;
   cursor: pointer;
@@ -233,11 +241,18 @@ html { scroll-behavior: smooth; background: #121212; }
   padding: 4.5rem 1.25rem 2rem;
 }
 /* The first and every tall chapter centre their copy when the section is centred. */
-.chapter__copy { width: 100%; max-width: 40rem; }
+.chapter__copy {
+  width: 100%;
+  max-width: 40rem;
+}
+.chapter__copy :is(h1, h2, h3) {
+  -webkit-text-stroke: 0.018em #121212;
+  paint-order: stroke fill;
+}
 .chapter--left .chapter__stage { justify-content: flex-start; }
 .chapter--right .chapter__stage { justify-content: flex-end; }
 .chapter--center .chapter__stage { justify-content: center; text-align: center; }
-.chapter--center .chapter__copy { max-width: 70rem; text-shadow: 0 0 30px #0d0d0d, 0 0 12px #0d0d0d; }
+.chapter--center .chapter__copy { max-width: 70rem; }
 
 .chapter--contact { display: flex; align-items: center; }
 .chapter--footer { display: flex; align-items: flex-end; }
@@ -247,9 +262,19 @@ html { scroll-behavior: smooth; background: #121212; }
   .chapter__copy { max-width: min(44vw, 44rem); }
 }
 
+/* The mark fills the screen; a huge title sits along the bottom, overlapping it, with the details beside it. */
+@media (min-width: 768px) {
+  .chapter--tall .chapter__stage { align-items: flex-end; justify-content: flex-start; padding: 4.5rem 8vw 6svh 3vw; }
+  .chapter--tall .chapter__copy { max-width: none; }
+  .section-layout { display: flex; align-items: flex-end; justify-content: space-between; gap: 3vw; }
+  .section-title { flex: none; }
+  .section-details { width: min(28vw, 26rem); }
+}
+
 /* Keep copy clear of the chapter navigation's active label. */
 @media (min-width: 1024px) {
   .chapter__stage { padding-right: max(10vw, 10rem); }
+  .chapter--tall .chapter__stage { padding-right: 5rem; }
 }
 
 @media (max-width: 767px) {

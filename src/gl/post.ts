@@ -9,7 +9,6 @@ export function createPost(renderer: THREE.WebGPURenderer, scene: THREE.Scene, c
   const flood = uniform(0)
   const tint = uniform(new THREE.Color())
   const sceneTexture = pass(scene, camera).getTextureNode('output')
-  // Bloom adds a soft halo around the bright dots after the scene is drawn.
   const glow = sceneTexture.add(bloom(sceneTexture, 0.42, 0.4, 0.3))
   // The effect node samples like any vec4; its published type just doesn't say so.
   const split = chromaticAberration(glow, aberration, vec2(0.5), float(1.08)) as unknown as Node<'vec4'>

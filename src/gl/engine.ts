@@ -164,6 +164,15 @@ export async function startStory(host: HTMLElement, signal: AbortSignal, onProgr
   const onParticlesReform = () => { launchTarget = 0 }
 
   const tints = states.map((state) => new THREE.Color(state.title ? '#ffffff' : state.chapter.tint ?? BRAND))
+  // Chapters without their own tint follow the accent the visitor picked on the hero.
+  const brand = new THREE.Color(BRAND)
+  let kick = 0
+  const onExplode = () => { kick = 1 }
+  const onBrand = (e: Event) => {
+    brand.set((e as CustomEvent<string>).detail)
+    kick = 1
+  }
+  const followsBrand = states.map((state) => !state.title && !state.chapter.tint)
 
   const poseOf = (state: SceneState): Pose => {
     const pose = mobile.matches ? state.chapter.mobile : state.chapter.desktop
@@ -185,7 +194,15 @@ export async function startStory(host: HTMLElement, signal: AbortSignal, onProgr
   if (signal.aborted) return renderer.dispose()
   window.addEventListener('portfolio:particles-launch', onParticlesLaunch)
   window.addEventListener('portfolio:particles-reform', onParticlesReform)
+  window.addEventListener('portfolio:particles-explode', onExplode)
+  window.addEventListener('portfolio:brand', onBrand)
 
+  // The Superlocal logo is a ransom note that keeps re-cutting itself.
+  const ransom = shapes.get('superlocal')
+  const characterCuts = ransom?.characterVariants?.map(() => 0) ?? []
+  let characterIndex = 0
+  const charactersPerChange = 3
+  let cutAge = 0
   let live = false
   let liveAt = 0
 
@@ -218,6 +235,10 @@ export async function startStory(host: HTMLElement, signal: AbortSignal, onProgr
     const glowFor = (state: SceneState) => state.title ? 0.5 : state.chapter.glow
     u.turbulence.value = still ? 0 : lerp(turbulenceFor(fromState), turbulenceFor(toState), t)
     u.glow.value = lerp(glowFor(fromState), glowFor(toState), t) * (mobile.matches ? 0.8 : 1)
+    const fade = 1 - Math.exp(-6 * delta)
+    tints.forEach((tint, n) => { if (followsBrand[n]) tint.lerp(brand, fade) })
+    u.kick.value = still ? 0 : kick
+    kick = 0
     u.tintA.value.copy(tints[i])
     u.tintB.value.copy(tints[i + 1])
     const crawlFor = (state: SceneState) => state.title ? 0 : state.chapter.crawl ?? 0
@@ -237,7 +258,7 @@ export async function startStory(host: HTMLElement, signal: AbortSignal, onProgr
     const halfHeight = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.position.z
     const halfWidth = halfHeight * camera.aspect
     // Narrow screens shrink wide shapes so they never leave the frame.
-    const widthFit = (c: Chapter) => (c.shape === 'name' ? Math.min(1, (halfWidth * 1.85) / 3.4) : Math.min(1, camera.aspect / (mobile.matches ? 0.5 : 1.45)))
+    const widthFit = (c: Chapter) => (c.shape === 'name' ? Math.min(1, (halfWidth * 1.85) / 3.4) : Math.min(1, camera.aspect / (mobile.matches ? 0.5 : 1.78)))
     u.size.value = mobile.matches ? 0.016 : webgpu ? 0.012 : 0.015
     const baseScale = lerp(a.scale * widthFit(from), b.scale * widthFit(to), t)
     const baseX = lerp(a.x, b.x, t) * halfWidth
@@ -292,6 +313,22 @@ export async function startStory(host: HTMLElement, signal: AbortSignal, onProgr
 
     post.aberration.value = still ? 0 : 0.12 + clamp(speed * 0.55, 0, 1.4)
 
+    const showing = fromState.shape === ransom ? 1 - t : toState.shape === ransom ? t : 0
+    if (ransom?.characterVariants && !still && showing > 0.5) {
+      cutAge += delta
+      if (cutAge > 0.42) {
+        cutAge = 0
+        for (let n = 0; n < charactersPerChange; n++) {
+          const index = (characterIndex + n) % ransom.characterVariants.length
+          const character = ransom.characterVariants[index]
+          const cut = (characterCuts[index] + 1) % character.variants.length
+          characterCuts[index] = cut
+          particles.rehome(ransom, character.variants[cut], character.offset)
+        }
+        characterIndex = (characterIndex + charactersPerChange) % ransom.characterVariants.length
+      }
+    } else cutAge = 0
+
     // Run the movement for this pair of shapes, then draw the dots.
     renderer.compute(particles.updates[i])
     post.pipeline.render()
@@ -345,6 +382,8 @@ export async function startStory(host: HTMLElement, signal: AbortSignal, onProgr
     window.removeEventListener('pointerup', onLeave)
     window.removeEventListener('portfolio:particles-launch', onParticlesLaunch)
     window.removeEventListener('portfolio:particles-reform', onParticlesReform)
+    window.removeEventListener('portfolio:particles-explode', onExplode)
+    window.removeEventListener('portfolio:brand', onBrand)
     document.documentElement.removeEventListener('pointerleave', onLeave)
     renderer.domElement.remove()
     renderer.dispose()
