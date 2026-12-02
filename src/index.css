@@ -108,29 +108,115 @@
 }
 
 /* ---------------- 3D scroll story ---------------- */
-/* Clash Display is tight by nature: give titles and buttons room between letters and words.
-   Unlayered, so it also wins over tracking utilities in shared components. */
-.story .font-clash {
-  letter-spacing: 0.025em;
-  word-spacing: 0.12em;
+.story h1,
+.story h2,
+.story h3,
+.story h4,
+.story h5,
+.story h6 {
+  font-family: 'pacaembu', sans-serif;
+  font-weight: 700;
+  font-style: normal;
+  letter-spacing: -0.025em;
+  word-spacing: normal;
+  text-transform: uppercase;
 }
+
 
 html { scroll-behavior: smooth; background: #121212; }
 
 .story-canvas {
-  /* The dots stay behind the text while every chapter scrolls over them. */
+  /* The particle grain sits over chapter copy, below the fixed navigation. */
   position: fixed;
   inset: 0;
   height: 100lvh;
-  z-index: 0;
+  z-index: 20;
   pointer-events: none;
+  mix-blend-mode: screen;
   opacity: 0;
   transition: opacity 0.8s ease;
 }
 .story-canvas.is-live { opacity: 1; }
+.story-canvas.is-launching { z-index: 45; }
+.story--particle-titles .story-canvas.titles-live ~ main .project-title-space[data-particle-title] {
+  opacity: 0;
+  transition: opacity 0.45s ease;
+}
 .story-canvas--off {
+  z-index: 0;
   opacity: 1;
   background: radial-gradient(circle at 70% 40%, rgba(255, 122, 0, 0.14), transparent 55%), #121212;
+}
+
+.project-site-dialog {
+  position: fixed;
+  inset: 0;
+  display: none;
+  box-sizing: border-box;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: #121212;
+  color: #fff;
+}
+.project-site-dialog[open] { display: flex; flex-direction: column; }
+.project-site-dialog::backdrop { background: #121212; }
+/* The site wipes in from the left, once the particle launch has filled the screen. */
+@media (prefers-reduced-motion: no-preference) {
+  .project-site-dialog {
+    mask-image: linear-gradient(90deg, #000 40%, transparent 60%);
+    mask-size: 300% 100%;
+    animation: site-wipe 0.9s cubic-bezier(0.65, 0, 0.35, 1) 2.1s both;
+  }
+  .project-site-dialog::backdrop { background: transparent; }
+}
+@keyframes site-wipe {
+  from { mask-position: 100% 0; }
+  to { mask-position: 0 0; }
+}
+.project-site-dialog__bar {
+  display: flex;
+  min-height: 4.25rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid rgba(255, 122, 0, 0.45);
+}
+.project-site-dialog__title {
+  margin: 0;
+  font-size: clamp(1rem, 2vw, 1.35rem);
+}
+.project-site-dialog__actions {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+}
+.project-site-dialog__actions a { color: #ff7a00; }
+.project-site-dialog__actions button {
+  border: 1px solid #ff7a00;
+  padding: 0.55rem 0.8rem;
+  background: #ff7a00;
+  color: #121212;
+  font: inherit;
+  cursor: pointer;
+}
+.project-site-dialog__actions :focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.project-site-dialog__frame {
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+  border: 0;
+  background: #fff;
 }
 
 .chapter { position: relative; min-height: 100svh; }
@@ -179,8 +265,12 @@ html { scroll-behavior: smooth; background: #121212; }
   .chapter--project .chapter__stage { position: static; height: auto; padding-block: 0; }
   .chapter article h2 { font-size: 2rem; }
   .chapter article { padding: 1rem; }
-  .chapter article dl { margin-top: 0.75rem; }
   .chapter article ul { margin-top: 0.75rem; }
+}
+
+@media (max-width: 520px) {
+  .project-site-dialog__bar { align-items: flex-start; flex-direction: column; }
+  .project-site-dialog__actions { width: 100%; justify-content: space-between; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "pepijn-portfolio",
+      "name": "pepijn-latour",
       "dependencies": {
         "@gsap/react": "^2.1.2",
         "@types/three": "^0.184.1",

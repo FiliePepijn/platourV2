@@ -22,10 +22,11 @@ export function useChapterScroll(enabled = true) {
       })
     })
 
-    // Text enters separately from the particle animation, and stays still when motion is reduced.
+    // Reveal project copy as its particle shape settles into place.
     gsap.matchMedia().add('(prefers-reduced-motion: no-preference)', () => {
-      gsap.utils.toArray<HTMLElement>('.chapter__copy').forEach((copy) => {
-        gsap.from(copy.children, {
+      gsap.utils.toArray<HTMLElement>('.chapter:not(.chapter--project) .chapter__copy').forEach((copy) => {
+        const content = [...copy.children].filter((child) => !child.matches('h1, h2'))
+        gsap.from(content, {
           y: 48,
           opacity: 0,
           duration: 0.9,
@@ -36,6 +37,21 @@ export function useChapterScroll(enabled = true) {
             start: 'top 65%',
             end: 'bottom 35%',
             toggleActions: 'play reverse play reverse',
+          },
+        })
+      })
+
+      gsap.utils.toArray<HTMLElement>('.chapter--project article').forEach((article) => {
+        gsap.from([...article.children].slice(1), {
+          y: 30,
+          opacity: 0,
+          stagger: 0.1,
+          ease: 'none',
+          scrollTrigger: {
+            trigger: article.closest('section'),
+            start: 'center 75%',
+            end: 'center 50%',
+            scrub: 0.8,
           },
         })
       })

@@ -296,7 +296,7 @@ async function superlocalShape(count: number): Promise<Shape> {
 // ---------------------------------------------------------------- procedural
 
 function noiseShape(count: number) {
-  // This chapter deliberately gives dots scattered homes instead of a logo outline.
+  // Give fallback particles scattered homes if artwork cannot load.
   return build(count, (_i, rnd, out) => {
     const u = rnd() * 2 - 1
     const a = rnd() * Math.PI * 2
@@ -420,7 +420,6 @@ async function nameShape(count: number): Promise<Shape> {
 
 const SHAPES: Record<ShapeName, (count: number) => Shape | Promise<Shape>> = {
   head: headShape,
-  noise: noiseShape,
   expertise: expertiseShape,
   superlocal: superlocalShape,
   sitesculpt: (n) => artworkShape(n, '/images/SiteSculpt.png', 2, (r, g, _b, a) => a > 128 && r < 120 && g > 40),

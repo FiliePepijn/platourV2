@@ -7,7 +7,7 @@ import { HOVER } from './hover'
 import type { Shape } from './shapes'
 
 /** `shapes` holds one entry per chapter, in story order; repeats share a buffer. */
-export function createParticles(count: number, shapes: Shape[]) {
+export function createParticles(count: number, shapes: Shape[], options: { baseOpacity?: number; passOffset?: number } = {}) {
   const start = new Float32Array(count * 4)
   for (let i = 0; i < count; i++) {
     // Start as wide, dim dust so the first shape assembles on load.
@@ -50,6 +50,9 @@ export function createParticles(count: number, shapes: Shape[]) {
     tintA: uniform(new THREE.Color('#ff7a00')),
     tintB: uniform(new THREE.Color('#ff7a00')),
     crawl: uniform(0),
+    launch: uniform(0),
+    screenBounds: uniform(new THREE.Vector2(1, 1)),
+    screenOffset: uniform(new THREE.Vector2()),
   }
 
   const createUpdate = (from: Shape, to: Shape, pass: number) => Fn(() => {
@@ -124,8 +127,34 @@ export function createParticles(count: number, shapes: Shape[]) {
   const speed = velocities.toAttribute().xyz.length()
   const seed = hash(instanceIndex.add(917))
 
-  material.positionNode = point.xyz
-  material.scaleNode = vec2(u.size.mul(seed.mul(seed).mul(1.5).add(0.45)))
+  const radialOffset = vec3(
+    hash(instanceIndex.add(1701)).sub(0.5),
+    hash(instanceIndex.add(2903)).sub(0.5),
+    hash(instanceIndex.add(3907)).sub(0.5),
+  )
+  // Launch: every dot is thrown rightwards and ends up somewhere on screen (-1..1, with overshoot).
+  const spot = vec2(hash(instanceIndex.add(5101)), hash(instanceIndex.add(6203))).mul(2.3).sub(1.15)
+  // The wave leaves on the left first, so the screen fills from left to right.
+  const delay = spot.x.add(1.15).div(2.3).mul(0.4).add(hash(instanceIndex.add(7307)).mul(0.14))
+  const flight = smoothstep(delay, delay.add(0.42), u.launch)
+  const destination = spot.mul(u.screenBounds).add(u.screenOffset)
+  // A curved path: first a hard jet to the right, then the dots fan out to their spots.
+  const jet = vec2(
+    point.x.add(u.screenBounds.x.mul(radialOffset.x.add(1.1))),
+    mix(point.y, destination.y, 0.12).add(radialOffset.y.mul(u.screenBounds.y).mul(0.35)),
+  )
+  const path = mix(mix(point.xy, jet, flight), mix(jet, destination, flight), flight)
+  // Smoke-like eddies, strongest while a dot is under way.
+  const eddy = vec2(
+    sin(spot.y.mul(5.3).add(u.time.mul(1.7)).add(radialOffset.z.mul(2))),
+    sin(spot.x.mul(6.1).sub(u.time.mul(2.1)).add(radialOffset.x.mul(2))),
+  ).mul(u.screenBounds).mul(flight.mul(flight.oneMinus().mul(0.5).add(0.06)))
+  const launchPosition = vec3(path.add(eddy), mix(point.z, radialOffset.z.mul(0.9), flight))
+  material.positionNode = mix(point.xyz, launchPosition, smoothstep(0, 0.06, u.launch))
+  // A few dots swell into soft clouds, which closes the gaps between the others.
+  const puff = step(0.97, hash(instanceIndex.add(8419)))
+  const swell = flight.mul(puff).mul(smoothstep(0.2, 0.75, u.launch))
+  material.scaleNode = vec2(u.size.mul(seed.mul(seed).mul(1.5).add(0.45)).mul(swell.mul(9).add(1)))
 
   const heat = smoothstep(0.25, 2.6, speed)
   // Colour switches with each particle's departure, so colours do not muddy together.
@@ -135,14 +164,17 @@ export function createParticles(count: number, shapes: Shape[]) {
   material.colorNode = hot
 
   const disc = smoothstep(0.12, 0.5, length(uv().sub(0.5))).oneMinus()
-  material.opacityNode = disc.mul(point.w.mul(0.55).add(0.1)).mul(u.glow)
+  const dotOpacity = disc.mul(point.w.mul(0.55).add(options.baseOpacity ?? 0.1))
+  // In flight even the faint dots light up; the clouds stay thin so they build up gradually.
+  const launched = mix(dotOpacity, disc.mul(0.32), flight)
+  material.opacityNode = mix(launched, disc.mul(0.09), swell).mul(u.glow)
 
   const object = new THREE.Sprite(material)
   object.count = count
   object.frustumCulled = false
 
   /** One compute pass per pair of neighbouring chapters. */
-  const updates = shapes.slice(1).map((to, i) => createUpdate(shapes[i], to, i))
+  const updates = shapes.slice(1).map((to, i) => createUpdate(shapes[i], to, i + (options.passOffset ?? 0)))
 
   return { object, updates, uniforms: u }
 }

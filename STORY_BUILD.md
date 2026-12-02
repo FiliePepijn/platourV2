@@ -9,7 +9,7 @@
 
 ## 1. Concept: "Signal"
 
-One cloud of particles, re-organised by scroll. It starts as your scanned head, breaks into noise, resolves into order, becomes each project's own mark, returns to you, and settles into the contact section.
+One cloud of particles, re-organised by scroll. It starts as your scanned head, resolves into expertise logos, becomes each project's own mark, returns to you, and settles into the contact section.
 
 The interface stays `#121212` with the `#FF7A00` accent, Clash Display, Satoshi and JetBrains Mono. Each project's particles take that project's colour.
 
@@ -17,18 +17,16 @@ The interface stays `#121212` with the `#FF7A00` accent, Clash Display, Satoshi 
 
 ```mermaid
 flowchart LR
-  A[00 Signal<br/>your head] --> B[01 Noise] --> C[02 Clarity<br/>expertise logos] --> D[03a Superlocal<br/>logo] --> E[03b SiteSculpt<br/>S mark] --> F2[03c BeatBox<br/>logo] --> G[04 People<br/>your head] --> G1[04.1 WieWanneer] --> G2[04.2 ArcherStats] --> G3[04.3 XKill] --> I[Contact<br/>wave] --> J[LATOUR]
+  A[00 Signal<br/>your head] --> C[01 Clarity<br/>expertise logos] --> D[02a Superlocal<br/>logo] --> E[02b SiteSculpt<br/>S mark] --> F2[02c BeatBox<br/>logo] --> G1[03a WieWanneer] --> G2[03b ArcherStats] --> G3[03c XKill] --> I[Contact<br/>wave] --> J[LATOUR]
 ```
 
 | Chapter | Particles | Colour | Motion | Text |
 | --- | --- | --- | --- | --- |
-| Signal | `PepijnPCD.pcd` | Orange | Assembles on load | Name, role, tagline, readout |
-| Noise | Storm | Orange | Turbulence | Less friction. More signal. |
+| Signal | `PepijnPCD.pcd` | Orange | Assembles on load | Name and role |
 | Clarity | Twelve scattered expertise logos | SVG colours | Gentle turn | Input / process / output |
 | Superlocal | Cut-out letter logo | Blue | Ripple | Project card with live link |
 | SiteSculpt | "S" mark from `SiteSculpt.png` | Green | Slow turn | Project card |
 | BeatBox Soundlab | Logo from Figma (`BeatBox.svg`, the simple black variant: soundwave, line and wordmark) | Red and cream | Slow turn | Project card, no link |
-| People | Your head | Orange | Slow turn | The best interface leaves room for people. |
 | WieWanneer | App icon from `WieWanneer.svg` | Lavender | Slow turn | App card with two links |
 | ArcherStats | Target and arrow from `ArcherStats.svg` | Green | Slow turn | App card with link |
 | XKill | Logo supplied by you (`XKill.png`) | Red and white | Slow turn | Flutter game, Fontys duo case; no link |

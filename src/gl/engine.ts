@@ -1,6 +1,8 @@
 import * as THREE from 'three/webgpu'
 import { BRAND, CHAPTERS, type Chapter, type Pose } from '../story/chapters'
-import { createShapes } from './shapes'
+import { PARTICLE_TITLE_IDS } from '../story/content'
+import { createShapes, type Shape } from './shapes'
+import { createTitleShapes } from './titleShapes'
 import { createParticles } from './particles'
 import { createPost } from './post'
 import { HOVER } from './hover'
@@ -16,6 +18,7 @@ const nextFrame = () => new Promise<void>((resolve) => {
 })
 
 export type Progress = (value: number, label?: string) => void
+type SceneState = { chapter: Chapter; shape: Shape; at: number; title: boolean }
 
 export async function startStory(host: HTMLElement, signal: AbortSignal, onProgress: Progress = () => {}) {
   const mobile = window.matchMedia('(max-width: 767px)')
@@ -24,11 +27,13 @@ export async function startStory(host: HTMLElement, signal: AbortSignal, onProgr
   const params = new URLSearchParams(location.search)
   const forceWebGL = params.has('webgl')
   const forceStill = import.meta.env.DEV && params.has('still')
+  const particleTitles = params.has('particleTitles')
 
   onProgress(0.02, 'Starting GPU')
-  const renderer = new THREE.WebGPURenderer({ antialias: false, powerPreference: 'high-performance', forceWebGL })
+  const renderer = new THREE.WebGPURenderer({ alpha: true, antialias: false, powerPreference: 'high-performance', forceWebGL })
   await renderer.init()
   if (signal.aborted) return renderer.dispose()
+  renderer.setClearColor(0x000000, 0)
 
   const webgpu = (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend === true
   // Use fewer dots on smaller screens or when the browser uses the WebGL2 fallback.
@@ -37,7 +42,7 @@ export async function startStory(host: HTMLElement, signal: AbortSignal, onProgr
   host.dataset.backend = webgpu ? 'webgpu' : 'webgl2'
 
   const scene = new THREE.Scene()
-  scene.background = new THREE.Color('#0d0d0d')
+  scene.background = null
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 50)
   camera.position.z = 5
 
@@ -48,12 +53,18 @@ export async function startStory(host: HTMLElement, signal: AbortSignal, onProgr
   }, nextFrame)
   if (signal.aborted) return renderer.dispose()
 
-  // Give the particles one set of home positions for each section, in scroll order.
-  const particles = createParticles(count, CHAPTERS.map((c) => shapes.get(c.shape)!))
+  // The cloud morphs through chapter marks and optional particle titles.
+  const titleShapes = particleTitles ? await createTitleShapes(count) : null
+  const states: SceneState[] = CHAPTERS.flatMap((chapter, index) => {
+    const logo: SceneState = { chapter, shape: shapes.get(chapter.shape)!, at: index, title: false }
+    if (!titleShapes || !PARTICLE_TITLE_IDS.has(chapter.id)) return [logo]
+    const title: SceneState = { chapter, shape: titleShapes[index], at: index + 0.3, title: true }
+    return [logo, title, { ...title, at: index + 0.62 }]
+  })
+  const particles = createParticles(count, states.map((state) => state.shape), { baseOpacity: particleTitles ? 0 : 0.1 })
   const group = new THREE.Group()
   group.add(particles.object)
   scene.add(group)
-
   const post = createPost(renderer, scene, camera)
 
   // The host size is cached here so the frame loop never reads layout. Reading clientWidth
@@ -147,10 +158,18 @@ export async function startStory(host: HTMLElement, signal: AbortSignal, onProgr
   const targetSweep = new THREE.Vector3()
   let chapter = scroll.position()
   let speed = 0
+  let launch = 0
+  let launchTarget = 0
+  const onParticlesLaunch = () => { launchTarget = 1 }
+  const onParticlesReform = () => { launchTarget = 0 }
 
-  const tints = CHAPTERS.map((c) => new THREE.Color(c.tint ?? BRAND))
+  const tints = states.map((state) => new THREE.Color(state.title ? '#ffffff' : state.chapter.tint ?? BRAND))
 
-  const poseOf = (c: Chapter): Pose => (mobile.matches ? c.mobile : c.desktop)
+  const poseOf = (state: SceneState): Pose => {
+    const pose = mobile.matches ? state.chapter.mobile : state.chapter.desktop
+    if (state.title) return { ...pose, scale: pose.scale * (mobile.matches ? 0.68 : 0.72), rotX: 0, rotY: 0 }
+    return pose
+  }
 
   // Compile every pass up front, with time stopped, so no chapter stutters on first arrival.
   // One pass per frame, so the loading bar keeps moving while the GPU compiles.
@@ -164,6 +183,8 @@ export async function startStory(host: HTMLElement, signal: AbortSignal, onProgr
   onProgress(0.95, 'Compiling materials')
   await nextFrame()
   if (signal.aborted) return renderer.dispose()
+  window.addEventListener('portfolio:particles-launch', onParticlesLaunch)
+  window.addEventListener('portfolio:particles-reform', onParticlesReform)
 
   let live = false
   let liveAt = 0
@@ -178,39 +199,65 @@ export async function startStory(host: HTMLElement, signal: AbortSignal, onProgr
     chapter = position
     speed = damp(speed, Math.abs(chapter - previous) / Math.max(delta, 1e-4), 5, delta)
 
-    // The current scroll position picks the two sections whose shapes can blend.
-    const i = Math.min(Math.floor(chapter), CHAPTERS.length - 2)
-    const from = CHAPTERS[i]
-    const to = CHAPTERS[i + 1]
-    // Hold each shape around its anchor and do the change in the middle of the gap.
-    const t = smoothstep(chapter - i, 0.18, 0.82)
-
+    // The same cloud changes logo → title → next logo along the chapter scroll.
+    let i = 0
+    while (i < states.length - 2 && chapter >= states[i + 1].at) i++
+    const fromState = states[i]
+    const toState = states[i + 1]
+    const from = fromState.chapter
+    const to = toState.chapter
+    const local = clamp((chapter - fromState.at) / (toState.at - fromState.at), 0, 1)
+    const t = fromState.shape === toState.shape ? 0 : smoothstep(local, 0.18, 0.82)
     const u = particles.uniforms
     // Tell the GPU how far each dot's home should move toward the next shape.
     u.blend.value = t
     u.delta.value = delta
     u.time.value = time
     u.snap.value = still ? 1 : 0
-    u.turbulence.value = still ? 0 : lerp(from.turbulence, to.turbulence, t)
-    u.glow.value = lerp(from.glow, to.glow, t) * (mobile.matches ? 0.8 : 1)
+    const turbulenceFor = (state: SceneState) => state.title ? 0 : state.chapter.turbulence
+    const glowFor = (state: SceneState) => state.title ? 0.5 : state.chapter.glow
+    u.turbulence.value = still ? 0 : lerp(turbulenceFor(fromState), turbulenceFor(toState), t)
+    u.glow.value = lerp(glowFor(fromState), glowFor(toState), t) * (mobile.matches ? 0.8 : 1)
     u.tintA.value.copy(tints[i])
     u.tintB.value.copy(tints[i + 1])
-    u.crawl.value = still ? 0 : lerp(from.crawl ?? 0, to.crawl ?? 0, t)
-    u.size.value = mobile.matches ? 0.016 : webgpu ? 0.012 : 0.015
-
-    const a = poseOf(from)
-    const b = poseOf(to)
+    const crawlFor = (state: SceneState) => state.title ? 0 : state.chapter.crawl ?? 0
+    u.crawl.value = still ? 0 : lerp(crawlFor(fromState), crawlFor(toState), t)
+    // Runs on a fixed clock (2.2 s out, 1.2 s back), so the CSS wipe of the overlay can follow it.
+    const launchStep = delta / (launchTarget > launch ? 2.2 : 1.2)
+    launch = still ? 0 : launch + clamp(launchTarget - launch, -launchStep, launchStep)
+    u.launch.value = launch
+    post.flood.value = smoothstep(launch, 0.58, 1)
+    // The flood takes the colour of the cloud that was launched.
+    post.tint.value.copy(tints[i]).lerp(tints[i + 1], t)
+    // The launch also covers the header and chapter navigation.
+    host.classList.toggle('is-launching', launch > 0)
+    host.classList.toggle('titles-live', fromState.title || toState.title)
+    const a = poseOf(fromState)
+    const b = poseOf(toState)
     const halfHeight = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.position.z
     const halfWidth = halfHeight * camera.aspect
     // Narrow screens shrink wide shapes so they never leave the frame.
     const widthFit = (c: Chapter) => (c.shape === 'name' ? Math.min(1, (halfWidth * 1.85) / 3.4) : Math.min(1, camera.aspect / (mobile.matches ? 0.5 : 1.45)))
-    // Move and turn the whole cloud as the section changes; dot homes move inside it.
-    group.scale.setScalar(lerp(a.scale * widthFit(from), b.scale * widthFit(to), t))
-    group.position.set(lerp(a.x, b.x, t) * halfWidth, lerp(a.y, b.y, t) * halfHeight, 0)
+    u.size.value = mobile.matches ? 0.016 : webgpu ? 0.012 : 0.015
+    const baseScale = lerp(a.scale * widthFit(from), b.scale * widthFit(to), t)
+    const baseX = lerp(a.x, b.x, t) * halfWidth
+    const baseY = lerp(a.y, b.y, t) * halfHeight
+    const flatten = smoothstep(launch, 0.02, 0.28)
+    group.scale.setScalar(baseScale)
+    group.position.set(baseX, baseY, 0)
 
-    const sway = still ? 0 : Math.sin(time * 0.35) * lerp(from.sway, to.sway, t)
-    group.rotation.set(lerp(a.rotX, b.rotX, t), lerp(a.rotY, b.rotY, t) + sway, 0)
+    const swayFor = (state: SceneState) => state.title ? 0 : state.chapter.sway
+    const sway = still ? 0 : Math.sin(time * 0.35) * lerp(swayFor(fromState), swayFor(toState), t)
+    group.rotation.set(
+      lerp(a.rotX, b.rotX, t) * (1 - flatten),
+      (lerp(a.rotY, b.rotY, t) + sway) * (1 - flatten),
+      0,
+    )
     group.updateMatrixWorld()
+    u.screenBounds.value.set(halfWidth / group.scale.x, halfHeight / group.scale.y)
+    u.screenOffset.value.set(-group.position.x / group.scale.x, -group.position.y / group.scale.y)
+    u.glow.value = lerp(u.glow.value, 1.2, smoothstep(launch, 0, 0.2))
+    u.size.value = lerp(mobile.matches ? 0.016 : webgpu ? 0.012 : 0.015, 0.026, smoothstep(launch, 0, 0.5))
 
     // Hand the shader the cursor ray in the cloud's own space.
     const active = !still && pointer.x <= 1
@@ -260,7 +307,8 @@ export async function startStory(host: HTMLElement, signal: AbortSignal, onProgr
     timer.update(timestamp)
     const delta = timer.getDelta()
     // Skip the first seconds after load: the fade-in and late pipeline setup are not steady state.
-    if (live && timer.getElapsed() - liveAt > 2) governor(delta)
+    // The launch is briefly heavy on purpose; it should not lower the resolution for good.
+    if (live && !launch && timer.getElapsed() - liveAt > 2) governor(delta)
     frame(Math.min(delta, 1 / 30), timer.getElapsed(), scroll.position())
   })
 
@@ -295,6 +343,8 @@ export async function startStory(host: HTMLElement, signal: AbortSignal, onProgr
     resizeObserver.disconnect()
     window.removeEventListener('pointermove', onPointer)
     window.removeEventListener('pointerup', onLeave)
+    window.removeEventListener('portfolio:particles-launch', onParticlesLaunch)
+    window.removeEventListener('portfolio:particles-reform', onParticlesReform)
     document.documentElement.removeEventListener('pointerleave', onLeave)
     renderer.domElement.remove()
     renderer.dispose()
