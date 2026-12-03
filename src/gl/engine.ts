@@ -199,10 +199,17 @@ export async function startStory(host: HTMLElement, signal: AbortSignal, onProgr
 
   // The Superlocal logo is a ransom note that keeps re-cutting itself.
   const ransom = shapes.get('superlocal')
-  const characterCuts = ransom?.characterVariants?.map(() => 0) ?? []
-  let characterIndex = 0
-  const charactersPerChange = 3
+  const expertise = shapes.get('expertise')
+  let picture = 0
+  let nextLetter = 0
   let cutAge = 0
+  let logoIndex = 0
+  // Seconds each toolkit logo turns into the next, then rests. Change these freely.
+  const logoTurn = 3
+  const logoHold = 1
+  let logoAge = 0
+  let logoSwirl = 1
+  let logoPending = false
   let live = false
   let liveAt = 0
 
@@ -231,6 +238,8 @@ export async function startStory(host: HTMLElement, signal: AbortSignal, onProgr
     u.delta.value = delta
     u.time.value = time
     u.snap.value = still ? 1 : 0
+    logoSwirl = still ? 1 : Math.min(1, logoSwirl + delta / logoTurn)
+    u.logoSwirl.value = logoSwirl
     const turbulenceFor = (state: SceneState) => state.title ? 0 : state.chapter.turbulence
     const glowFor = (state: SceneState) => state.title ? 0.5 : state.chapter.glow
     u.turbulence.value = still ? 0 : lerp(turbulenceFor(fromState), turbulenceFor(toState), t)
@@ -278,7 +287,7 @@ export async function startStory(host: HTMLElement, signal: AbortSignal, onProgr
     u.screenBounds.value.set(halfWidth / group.scale.x, halfHeight / group.scale.y)
     u.screenOffset.value.set(-group.position.x / group.scale.x, -group.position.y / group.scale.y)
     u.glow.value = lerp(u.glow.value, 1.2, smoothstep(launch, 0, 0.2))
-    u.size.value = lerp(mobile.matches ? 0.016 : webgpu ? 0.012 : 0.015, 0.026, smoothstep(launch, 0, 0.5))
+    u.size.value = lerp(mobile.matches ? 0.016 : webgpu ? 0.007 : 0.015, 0.026, smoothstep(launch, 0, 0.5))
 
     // Hand the shader the cursor ray in the cloud's own space.
     const active = !still && pointer.x <= 1
@@ -315,19 +324,35 @@ export async function startStory(host: HTMLElement, signal: AbortSignal, onProgr
 
     const showing = fromState.shape === ransom ? 1 - t : toState.shape === ransom ? t : 0
     if (ransom?.characterVariants && !still && showing > 0.5) {
+      // The next picture ripples through the word one letter at a time, then holds.
+      const letters = ransom.characterVariants
       cutAge += delta
-      if (cutAge > 0.42) {
+      if (cutAge > (nextLetter ? 0.07 : 0.9)) {
         cutAge = 0
-        for (let n = 0; n < charactersPerChange; n++) {
-          const index = (characterIndex + n) % ransom.characterVariants.length
-          const character = ransom.characterVariants[index]
-          const cut = (characterCuts[index] + 1) % character.variants.length
-          characterCuts[index] = cut
-          particles.rehome(ransom, character.variants[cut], character.offset)
-        }
-        characterIndex = (characterIndex + charactersPerChange) % ransom.characterVariants.length
+        if (!nextLetter) picture = (picture + 1) % letters[0].variants.length
+        const letter = letters[nextLetter]
+        particles.rehome(ransom, letter.variants[picture], letter.offset)
+        nextLetter = (nextLetter + 1) % letters.length
       }
     } else cutAge = 0
+
+    const expertiseShowing = fromState.shape === expertise ? 1 - t : toState.shape === expertise ? t : 0
+    if (expertise?.logoVariants && !still && expertiseShowing > 0.5) {
+      logoAge += delta
+      if (logoAge >= logoTurn + logoHold) {
+        logoAge = 0
+        logoSwirl = 0
+        logoPending = true
+      }
+    } else logoAge = 0
+
+    // Swap logos mid-turn, while the spiral hides the dots changing places.
+    if (expertise?.logoVariants && logoPending && logoSwirl >= 0.4) {
+      logoPending = false
+      logoIndex = (logoIndex + 1) % expertise.logoVariants.length
+      const variant = expertise.logoVariants[logoIndex]()
+      particles.rehome(expertise, variant.homes, 0, variant.colors)
+    }
 
     // Run the movement for this pair of shapes, then draw the dots.
     renderer.compute(particles.updates[i])

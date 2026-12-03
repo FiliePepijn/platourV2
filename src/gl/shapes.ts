@@ -2,11 +2,13 @@ import * as THREE from 'three/webgpu'
 import type { ShapeName } from '../story/chapters'
 
 export type CharacterVariants = { offset: number; variants: Float32Array[] }
+export type LogoVariant = { homes: Float32Array; colors: Float32Array }
 
 /** Every shape is `count` xyzw points; some also carry an RGBA colour for each point. */
 export type Shape = Float32Array & {
   colors?: Float32Array
   characterVariants?: CharacterVariants[]
+  logoVariants?: Array<() => LogoVariant>
 }
 
 /** Small seeded generator so the cloud looks the same on every visit. */
@@ -207,28 +209,14 @@ async function superlocalShape(count: number): Promise<Shape> {
     const image = await loadImage(files[n])
     const characters = await superlocalVariant(characterCounts, image, n)
     characters.forEach((homes, character) => {
-      const sorted = sortHomes(homes)
-      characterVariants[character].variants.push(sorted)
-      if (n === 0) initial.set(sorted, characterVariants[character].offset * 4)
+      characterVariants[character].variants.push(homes)
+      if (n === 0) initial.set(homes, characterVariants[character].offset * 4)
     })
   }
 
   const shape = initial as Shape
   shape.characterVariants = characterVariants
   return shape
-}
-
-/**
- * Orders the homes by layer, line and position, so a dot keeps roughly the same place from one
- * variant to the next and the letters reshape instead of dissolving.
- */
-function sortHomes(homes: Float32Array) {
-  const key = (i: number) => (homes[i * 4 + 2] > 0.1 ? 200 : 0) + (homes[i * 4 + 1] > 0 ? 100 : 0) + homes[i * 4]
-  const keys = Float64Array.from({ length: homes.length / 4 }, (_, i) => key(i))
-  const order = Uint32Array.from(keys.keys()).sort((a, b) => keys[a] - keys[b])
-  const sorted = new Float32Array(homes.length)
-  order.forEach((from, to) => sorted.set(homes.subarray(from * 4, from * 4 + 4), to * 4))
-  return sorted
 }
 
 async function superlocalVariant(characterCounts: number[], original: HTMLImageElement, variant: number): Promise<Float32Array[]> {
@@ -260,53 +248,76 @@ async function superlocalVariant(characterCounts: number[], original: HTMLImageE
       queue.push(n)
     }
   }
-  const visible: number[] = []
+  // Each connected blob is one letter with its tile. Letters are found as drawn, not by slicing
+  // the word into equal columns, so a dot never belongs to half of one letter and half of the next.
+  const seen = outside.slice()
+  const blobs: { pixels: number[]; x: number; y: number }[] = []
   const box = new THREE.Box2()
   const p = new THREE.Vector2()
-  for (let i = 0; i < w * h; i++) {
-    if (outside[i]) continue
-    const x = i % w
-    const y = Math.floor(i / w)
-    visible.push(i)
-    box.expandByPoint(p.set(x, y))
+  for (let start = 0; start < w * h; start++) {
+    if (seen[start]) continue
+    seen[start] = 1
+    const pixels = [start]
+    let sumX = 0
+    let sumY = 0
+    for (let k = 0; k < pixels.length; k++) {
+      const i = pixels[k]
+      const x = i % w
+      const y = Math.floor(i / w)
+      sumX += x
+      sumY += y
+      box.expandByPoint(p.set(x, y))
+      for (const n of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) {
+        if (n < 0 || n >= w * h || seen[n]) continue
+        seen[n] = 1
+        pixels.push(n)
+      }
+    }
+    blobs.push({ pixels, x: sumX / pixels.length, y: sumY / pixels.length })
   }
-  if (box.isEmpty()) throw new Error('no logo found')
+  // The ten largest are the letters; anything else is a speck. Top row first, then left to right.
+  const found = blobs.sort((a, b) => b.pixels.length - a.pixels.length).slice(0, 10).sort((a, b) => a.y - b.y)
+  if (found.length < 10) throw new Error(`found ${found.length} of 10 logo letters`)
+  const ordered = [found.slice(0, 5), found.slice(5)].flatMap((row) => row.sort((a, b) => a.x - b.x))
   const centre = box.getCenter(new THREE.Vector2())
   const unit = 2.5 / box.getSize(new THREE.Vector2()).x
 
-  const split = centre.y
-  const rowBounds = [
-    { minX: w, maxX: 0 },
-    { minX: w, maxX: 0 },
-  ]
-  for (const pixel of visible) {
-    const x = pixel % w
-    const row = Math.floor(pixel / w) < split ? 0 : 1
-    rowBounds[row].minX = Math.min(rowBounds[row].minX, x)
-    rowBounds[row].maxX = Math.max(rowBounds[row].maxX, x)
-  }
-  const characters = Array.from({ length: 10 }, () => ({ tiles: [] as number[], letters: [] as number[] }))
-  for (const pixel of visible) {
-    const x = pixel % w
-    const row = Math.floor(pixel / w) < split ? 0 : 1
-    const bounds = rowBounds[row]
-    const column = Math.min(4, Math.floor(5 * (x - bounds.minX) / (bounds.maxX - bounds.minX + 1)))
-    const character = row * 5 + column
-    ;(blue[pixel] ? characters[character].tiles : characters[character].letters).push(pixel)
-  }
-
-  return characters.map(({ tiles, letters }, character) => {
-    if (!tiles.length && !letters.length) throw new Error(`no logo tile found for character ${character}`)
-    return build(characterCounts[character], (_i, rnd, out) => {
-      const isLetter = letters.length > 0 && rnd() < 0.34
-      const list = isLetter || !tiles.length ? letters : tiles
-      const pixel = list[Math.floor(rnd() * list.length)]
-      const x = ((pixel % w) + rnd() - 0.5 - centre.x) * unit
-      const y = (centre.y - Math.floor(pixel / w) + rnd() - 0.5) * unit
-      if (isLetter) out.set(x, y, 0.14, 0.9 + rnd() * 0.1)
-      else out.set(x, y, rnd() < 0.8 ? 0.06 : -0.08 - rnd() * 0.06, 0.4 + rnd() * 0.22)
-    }, 83 + variant * characterCounts.length + character)
+  return ordered.map(({ pixels }, character) => {
+    const tiles = pixels.filter((pixel) => blue[pixel])
+    const letters = pixels.filter((pixel) => !blue[pixel])
+    const count = characterCounts[character]
+    // The same dots draw the glyph and the tile in every picture.
+    const glyphDots = Math.round(count * 0.34)
+    const rnd = mulberry(83 + variant * characterCounts.length + character)
+    const homes = new Float32Array(count * 4)
+    const fill = (from: number, to: number, list: number[], glyph: boolean) => {
+      const points = Array.from({ length: to - from }, () => {
+        const pixel = list[Math.floor(rnd() * list.length)]
+        const x = ((pixel % w) + rnd() - 0.5 - centre.x) * unit
+        const y = (centre.y - Math.floor(pixel / w) + rnd() - 0.5) * unit
+        if (glyph) return [x, y, 0.14, 0.9 + rnd() * 0.1]
+        return [x, y, rnd() < 0.8 ? 0.06 : -0.08 - rnd() * 0.06, 0.4 + rnd() * 0.22]
+      })
+      gridOrder(points).forEach((point, i) => homes.set(point, (from + i) * 4))
+    }
+    // A letter without a tile (or a tile without a glyph) uses all its dots for what it has.
+    fill(0, glyphDots, letters.length ? letters : tiles, letters.length > 0)
+    fill(glyphDots, count, tiles.length ? tiles : letters, !tiles.length)
+    return homes
   })
+}
+
+/**
+ * Orders points into vertical strips, each sorted bottom to top. Strips hold equal numbers of
+ * points, so a dot keeps the same relative place inside its letter whatever the letter's shape.
+ */
+function gridOrder(points: number[][]) {
+  const strips = Math.max(1, Math.round(Math.sqrt(points.length / 4)))
+  const size = Math.ceil(points.length / strips)
+  points.sort((a, b) => a[0] - b[0])
+  const out: number[][] = []
+  for (let i = 0; i < points.length; i += size) out.push(...points.slice(i, i + size).sort((a, b) => a[1] - b[1]))
+  return out
 }
 
 // ---------------------------------------------------------------- procedural
@@ -322,7 +333,7 @@ function noiseShape(count: number) {
   }, 23)
 }
 
-/** Expertise logos scattered in fixed, irregular spots with their SVG colours. */
+/** Samples one centered expertise logo at a time, keeping light-weight samplers for cycling. */
 async function expertiseShape(count: number): Promise<Shape> {
   const size = 256
   const fit = 224
@@ -340,12 +351,6 @@ async function expertiseShape(count: number): Promise<Shape> {
     { url: '/images/ExpertiseClaude.svg', ratio: 1 },
     { url: '/images/ExpertiseBun.svg', ratio: 1 },
   ]
-  // These were picked with a fixed random seed and spaced apart so the logos do not overlap.
-  const homes = [
-    [-0.272, 0.302], [-0.918, -0.636], [-0.896, 0.395], [0.412, -0.596],
-    [0.091, -0.086], [-0.222, 0.814], [1.117, -0.159], [-0.367, -0.486],
-    [0.373, 0.551], [-0.968, -0.123], [1.018, 0.536], [0.591, 0.005],
-  ] as const
   const masks = await Promise.all(logos.map(async ({ url, ratio, paleBackground }) => {
     const image = await loadImage(url)
     const canvas = document.createElement('canvas')
@@ -370,27 +375,30 @@ async function expertiseShape(count: number): Promise<Shape> {
     return { pixels, data }
   }))
 
-  const colors = new Float32Array(count * 4)
   const linear = (value: number) => {
     const channel = value / 255
     return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
   }
-  const shape = build(count, (i, rnd, out) => {
-    const logo = i % masks.length
-    const { pixels, data } = masks[logo]
-    const pixel = pixels[Math.floor(rnd() * pixels.length)]
-    const [homeX, homeY] = homes[logo]
-    const x = ((pixel % size + rnd()) / size - 0.5) * 0.46 + homeX
-    const y = (0.5 - (Math.floor(pixel / size) + rnd()) / size) * 0.46 + homeY
-    out.set(x, y, (rnd() - 0.5) * 0.1, 0.45 + rnd() * 0.25)
-    const source = pixel * 4
-    const target = i * 4
-    colors[target] = linear(data[source])
-    colors[target + 1] = linear(data[source + 1])
-    colors[target + 2] = linear(data[source + 2])
-    colors[target + 3] = 1
-  }, 31)
-  shape.colors = colors
+  const logoVariants = masks.map(({ pixels, data }) => () => {
+    const colors = new Float32Array(count * 4)
+    const homes = build(count, (i, rnd, out) => {
+      const pixel = pixels[Math.floor(rnd() * pixels.length)]
+      const x = ((pixel % size + rnd()) / size - 0.5) * 1.7
+      const y = (0.5 - (Math.floor(pixel / size) + rnd()) / size) * 1.7
+      out.set(x, y, (rnd() - 0.5) * 0.1, 0.45 + rnd() * 0.25)
+      const source = pixel * 4
+      const target = i * 4
+      colors[target] = linear(data[source])
+      colors[target + 1] = linear(data[source + 1])
+      colors[target + 2] = linear(data[source + 2])
+      colors[target + 3] = 1
+    }, 31)
+    return { homes, colors }
+  })
+  const initial = logoVariants[0]()
+  const shape = initial.homes
+  shape.colors = initial.colors
+  shape.logoVariants = logoVariants
   return shape
 }
 

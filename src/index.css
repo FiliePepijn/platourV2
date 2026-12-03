@@ -288,7 +288,7 @@ html { scroll-behavior: smooth; background: #121212; transition: --brand-orange 
 @media (max-width: 767px) {
   .chapter--project { min-height: 0; padding: 90svh 0 12svh; }
   .chapter--project .chapter__stage { position: static; height: auto; padding-block: 0; }
-  .chapter article h2 { font-size: 2rem; }
+  .chapter article h2 { font-size: 2.5rem; }
   .chapter article { padding: 1rem; }
   .chapter article ul { margin-top: 0.75rem; }
 }

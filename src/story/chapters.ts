@@ -37,7 +37,7 @@ export const BRAND = '#ff7a00'
 // Each section gets a particle shape and a desktop/mobile pose. Card order comes from content.ts.
 const CHAPTER_DEFINITIONS: Chapter[] = [
   { id: 'signal', label: 'Signal', shape: 'head', desktop: pose(0.52, 0.0, 1.5,0,-0.5), mobile: pose(0, 0.42, 0.68), sway: 0.1, turbulence: 0.015, glow: 0.85 },
-  { id: 'clarity', label: 'Clarity', shape: 'expertise', desktop: pose(0.1, 0, 1.1, 0.08, -0.12), mobile: pose(0, 0.44, 0.55, 0.08, -0.12), sway: 0.06, turbulence: 0, glow: 0.65 },
+  { id: 'clarity', label: 'Clarity', shape: 'expertise', desktop: pose(0.1, 0, 2.1, 0.08, -0.12), mobile: pose(0, 0.44, 0.55, 0.08, -0.12), sway: 0.06, turbulence: 0, glow: 0.65 },
   { id: 'superlocal', label: 'Superlocal', shape: 'superlocal', desktop: pose(0.2, 0.15, 1.62, 0.08, 0.28), mobile: pose(0, 0.44, 0.62, 0.08, 0.28), sway: 0.22, turbulence: 0.006, glow: 0.5, tint: '#2f66ff', crawl: 0.15 },
   { id: 'xkill', label: 'XKill', shape: 'xkill', desktop: pose(0.05, 0.1, 1.82, 0.05, 0), mobile: pose(0, 0.44, 0.6, 0.05, 0.3), sway: 0.3, turbulence: 0.005, glow: 0.6, tint: '#d9262e' },
   { id: 'beatbox', label: 'BeatBox', shape: 'beatbox', desktop: pose(0, 0.24, 1.28, 0.05, 0), mobile: pose(0, 0.44, 0.6, 0.05, 0.3), sway: 0.28, turbulence: 0.006, glow: 0.65, tint: '#e0482c' },

@@ -29,7 +29,7 @@ function ProjectCard({ project, onOpenSite }: { project: Project; onOpenSite: (s
   return (
     <article className="section-layout p-5 md:p-0">
       <div className="section-title project-title-space" data-particle-title={PARTICLE_TITLE_IDS.has(project.id) ? project.id : undefined}>
-        <h2 aria-label={titleLines?.join(' ')} className={`${HEADLINE} text-[clamp(2rem,8.5vw,15rem)]`}>
+        <h2 aria-label={titleLines?.join(' ')} className={`${HEADLINE} text-[clamp(2.5rem,10.5vw,19rem)]`}>
           {/* The last word takes the accent; a one-word title takes it whole. */}
           {(titleLines ?? [project.title]).map((line, n, lines) => <span key={line} className={`block ${n === lines.length - 1 ? 'text-(--brand-orange)' : ''}`}>{line}</span>)}
         </h2>
@@ -160,9 +160,9 @@ function App() {
       >
         <Chapter id="signal" onClick={cycleBrand}>
           <div className="section-layout">
-          <h1 className="section-title w-fit font-str font-bold uppercase leading-[0.85] text-(--brand-orange) text-[clamp(3.5rem,13vw,18rem)]">
-            <span className="block">Pepijn</span>
-            <span className="block">Latour</span>
+          <h1 className="section-title w-fit font-str font-bold uppercase leading-[0.85] text-(--brand-orange) text-[clamp(3.75rem,15vw,22rem)]">
+            <span className="block">PEPIJN</span>
+            <span className="block">LATOUR</span>
           </h1>
           <p className="section-details mt-8 animate-pulse font-brutalist-mono text-[10px] uppercase tracking-[0.3em] text-white/50">Scroll to decode ↓</p>
           </div>
@@ -170,7 +170,7 @@ function App() {
 
         <Chapter id="clarity">
           <div className="section-layout">
-          <h2 className={`section-title ${HEADLINE} text-[clamp(2.25rem,11vw,18rem)]`}>TOOL<br /><span className="text-(--brand-orange)">KIT</span></h2>
+          <h2 className={`section-title ${HEADLINE} text-[clamp(3rem,14vw,22rem)]`}>TOOL<br /><span className="text-(--brand-orange)">KIT</span></h2>
           <div className="section-details">
           <h3 className="mt-4 md:mt-0 font-brutalist-mono text-[10px] uppercase tracking-[0.2em] text-white/60 md:text-[11px]">Toolkit</h3>
           <dl className="mt-2 max-w-md space-y-1.5 md:mt-3 md:space-y-2.5 font-brutalist-mono text-[10px] uppercase">

@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu'
 import {
   Fn, float, vec2, vec3, vec4, uniform, instancedArray, instanceIndex, hash, mix, smoothstep,
-  mx_noise_vec3, uv, color, length, max, sin, step, dot,
+  mx_noise_vec3, uv, color, length, max, sin, cos, step, dot,
 } from 'three/tsl'
 import { HOVER } from './hover'
 import type { Shape } from './shapes'
@@ -50,6 +50,8 @@ export function createParticles(count: number, shapes: Shape[], options: { baseO
     tintA: uniform(new THREE.Color('#ff7a00')),
     tintB: uniform(new THREE.Color('#ff7a00')),
     crawl: uniform(0),
+    // Progress of the turn between two expertise logos; 0 and 1 both leave the cloud untouched.
+    logoSwirl: uniform(1),
     // 1 for the single frame in which a click blows the shape apart.
     kick: uniform(0),
     launch: uniform(0),
@@ -117,7 +119,10 @@ export function createParticles(count: number, shapes: Shape[], options: { baseO
     velocity.w.assign(loose.mul(u.snap.oneMinus()))
     position.xyz.assign(mix(simulated, target.xyz, u.snap))
     position.w.assign(mix(position.w, target.w, mix(float(0.08), float(1), u.snap)))
-    particleColors.element(instanceIndex).xyz.assign(mix(fromTint, toTint, step(0.5, m)))
+    // Ease into new colours, so a swapped logo does not change colour in a single frame.
+    const colorStep = max(float(1).sub(u.delta.mul(-7).exp()), u.snap)
+    const particleColor = particleColors.element(instanceIndex).xyz
+    particleColor.assign(mix(particleColor, mix(fromTint, toTint, step(0.5, m)), colorStep))
   })().compute(count)
 
   const material = new THREE.SpriteNodeMaterial({
@@ -127,7 +132,23 @@ export function createParticles(count: number, shapes: Shape[], options: { baseO
     blending: THREE.AdditiveBlending,
   })
 
-  const point = positions.toAttribute()
+  const home = positions.toAttribute()
+  // Logo change: one full turn, applied on top of the simulation so the springs cannot smear it.
+  // The centre leaves first, which winds the cloud into spiral arms before they catch up.
+  const lead = length(home.xy).div(1.2).min(1).mul(0.25).add(hash(instanceIndex.add(9511)).mul(0.1))
+  // Skewed towards the start: a quick take-off and a long glide into the new logo.
+  const age = u.logoSwirl.sub(lead).div(0.65).clamp(0, 1)
+  const turn = smoothstep(0, 1, age.mul(float(2).sub(age)))
+  const lift = sin(turn.mul(Math.PI))
+  const angle = turn.mul(-Math.PI * 2)
+  // Mid-turn the dots fly outwards. Squaring the random reach keeps most close and sends a few far.
+  const reach = hash(instanceIndex.add(11719))
+  const spread = lift.mul(reach.mul(reach).mul(1.3).add(0.15)).add(1)
+  const point = vec3(
+    home.x.mul(cos(angle)).sub(home.y.mul(sin(angle))).mul(spread),
+    home.x.mul(sin(angle)).add(home.y.mul(cos(angle))).mul(spread),
+    home.z.add(hash(instanceIndex.add(10613)).sub(0.5).mul(lift).mul(1.2)),
+  )
   // Each GPU position becomes a tiny visible disc; speed can brighten it while it moves.
   const speed = velocities.toAttribute().xyz.length()
   const seed = hash(instanceIndex.add(917))
@@ -155,7 +176,7 @@ export function createParticles(count: number, shapes: Shape[], options: { baseO
     sin(spot.x.mul(6.1).sub(u.time.mul(2.1)).add(radialOffset.x.mul(2))),
   ).mul(u.screenBounds).mul(flight.mul(flight.oneMinus().mul(0.5).add(0.06)))
   const launchPosition = vec3(path.add(eddy), mix(point.z, radialOffset.z.mul(0.9), flight))
-  material.positionNode = mix(point.xyz, launchPosition, smoothstep(0, 0.06, u.launch))
+  material.positionNode = mix(point, launchPosition, smoothstep(0, 0.06, u.launch))
   // A few dots swell into soft clouds, which closes the gaps between the others.
   const puff = step(0.97, hash(instanceIndex.add(8419)))
   const swell = flight.mul(puff).mul(smoothstep(0.2, 0.75, u.launch))
@@ -164,22 +185,22 @@ export function createParticles(count: number, shapes: Shape[], options: { baseO
   const heat = smoothstep(0.25, 2.6, speed)
   // Colour switches with each particle's departure, so colours do not muddy together.
   const tint = particleColors.toAttribute().xyz
-  const base = mix(tint.mul(0.28), tint, smoothstep(0.1, 0.65, point.w))
-  const hot = mix(base, mix(tint, color('#ffffff'), 0.7), max(smoothstep(0.82, 1, point.w), heat.mul(u.whitening)))
+  const base = mix(tint.mul(0.28), tint, smoothstep(0.1, 0.65, home.w))
+  const hot = mix(base, mix(tint, color('#ffffff'), 0.7), max(smoothstep(0.82, 1, home.w), heat.mul(u.whitening)))
   material.colorNode = hot
 
   const disc = smoothstep(0.12, 0.5, length(uv().sub(0.5))).oneMinus()
-  const dotOpacity = disc.mul(point.w.mul(0.55).add(options.baseOpacity ?? 0.1))
+  const dotOpacity = disc.mul(home.w.mul(0.55).add(options.baseOpacity ?? 0.1))
   // In flight even the faint dots light up; the clouds stay thin so they build up gradually.
   const launched = mix(dotOpacity, disc.mul(0.32), flight)
-  material.opacityNode = mix(launched, disc.mul(0.09), swell).mul(u.glow)
+  material.opacityNode = mix(launched, disc.mul(0.09), swell).mul(u.glow).mul(float(1).sub(lift.mul(0.25)))
 
   const object = new THREE.Sprite(material)
   object.count = count
   object.frustumCulled = false
 
   /** Gives a shape new homes; the springs carry the dots over. */
-  const rehome = (shape: Shape, homes: Float32Array, offset = 0) => {
+  const rehome = (shape: Shape, homes: Float32Array, offset = 0, colors?: Float32Array) => {
     const node = buffers.get(shape)
     if (!node) return
     const attribute = node.value as THREE.StorageInstancedBufferAttribute & { pbo?: THREE.Texture }
@@ -187,6 +208,15 @@ export function createParticles(count: number, shapes: Shape[], options: { baseO
     attribute.needsUpdate = true
     // The WebGL2 fallback reads the homes through a texture.
     if (attribute.pbo) attribute.pbo.needsUpdate = true
+
+    if (colors) {
+      const colorNode = colorBuffers.get(shape)
+      if (!colorNode) return
+      const colorAttribute = colorNode.value as THREE.StorageInstancedBufferAttribute & { pbo?: THREE.Texture }
+      ;(colorAttribute.array as Float32Array).set(colors, offset * 4)
+      colorAttribute.needsUpdate = true
+      if (colorAttribute.pbo) colorAttribute.pbo.needsUpdate = true
+    }
   }
 
   /** One compute pass per pair of neighbouring chapters. */
