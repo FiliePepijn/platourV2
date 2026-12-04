@@ -104,7 +104,7 @@
     <noscript><style>html.is-loading { overflow: auto; } .loader { display: none; }</style></noscript>
   </head>
   <body>
-    <div class="loader" id="loader" role="progressbar" aria-label="Loading portfolio" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+    <div class="loader" id="loader" role="progressbar" aria-label="Loading the 3D scene" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
       <div class="loader__box">
         <p class="loader__tag">Latour, P. // Signal acquisition</p>
         <p class="loader__count"><span id="loader-count">000</span><small>%</small></p>
@@ -116,7 +116,7 @@
       </div>
     </div>
     <script>
-      // Show initial load progress until the page can render.
+      // Track the scene downloads and engine work until the first 3D frame is ready.
       ;(function () {
         var root = document.documentElement
         var el = document.getElementById('loader')
