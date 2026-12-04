@@ -8,6 +8,12 @@
 }
 
 @layer base {
+  @font-face {
+    font-family: 'JetBrains Mono';
+    src: url('/fonts/jetbrains/JetBrainsMono-Regular.ttf') format('truetype');
+    font-weight: 400;
+    font-display: swap;
+  }
   /* Clash Display - Variable */
   @font-face {
     font-family: 'Clash Display';
@@ -121,7 +127,7 @@
 .story h4,
 .story h5,
 .story h6 {
-  font-family: 'pacaembu', sans-serif;
+  font-family: 'Clash Display', sans-serif;
   font-weight: 700;
   font-style: normal;
   letter-spacing: -0.025em;
@@ -300,4 +306,12 @@ html { scroll-behavior: smooth; background: #121212; transition: --brand-orange 
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
+
+.skip-link { position: fixed; z-index: 110; left: 1rem; top: 1rem; padding: .75rem 1rem; background: #ff7a00; color: #121212; transform: translateY(-200%); }
+.skip-link:focus-visible { transform: none; }

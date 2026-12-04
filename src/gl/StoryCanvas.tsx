@@ -1,9 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { loader } from '../story/loader'
 
-// Start downloading the engine as soon as the page script runs, not after React's first render.
-const engine = import('./engine')
-
 /** The one fixed canvas behind the page. The engine is loaded separately so text paints first. */
 export default function StoryCanvas() {
   const host = useRef<HTMLDivElement>(null)
@@ -11,8 +8,10 @@ export default function StoryCanvas() {
 
   useEffect(() => {
     const controller = new AbortController()
-    // Hand the canvas to the engine, and forward loading progress to the opening screen.
-    engine
+    // Make the HTML usable before parsing the large engine chunk.
+    loader.done()
+    let idle: number | undefined
+    const start = () => import('./engine')
       .then(({ startStory }) => startStory(host.current!, controller.signal, (value, label) => {
         loader.progress(value, label)
         if (value >= 1) loader.done()
@@ -22,8 +21,16 @@ export default function StoryCanvas() {
         setFailed(true)
         loader.done()
       })
-    // Stop the render loop and listeners if React removes this canvas.
-    return () => controller.abort()
+    const timer = setTimeout(() => {
+      if (controller.signal.aborted) return
+      if ('requestIdleCallback' in window) idle = window.requestIdleCallback(start, { timeout: 5000 })
+      else start()
+    }, 1200)
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+      if (idle !== undefined) window.cancelIdleCallback(idle)
+    }
   }, [])
 
   return <div ref={host} aria-hidden="true" className={`story-canvas ${failed ? 'story-canvas--off' : ''}`} />

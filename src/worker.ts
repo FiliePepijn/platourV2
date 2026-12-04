@@ -10,6 +10,8 @@ export interface Env {
   JMAP_MAIL_FROM_NAME: string;
   FROM_EMAIL: string;
   CONTACT_EMAIL: string;
+  TURNSTILE_SECRET_KEY?: string;
+  CONTACT_RATE_LIMITER: { limit: (options: { key: string }) => Promise<{ success: boolean }> };
   ASSETS: {
     fetch: (request: Request) => Promise<Response>;
   };
@@ -20,7 +22,7 @@ type JmapSession = {
     primaryAccounts: Record<string, string>;
 };
 
-type JmapMethodResponse = [string, any, string?];
+type JmapMethodResponse = [string, Record<string, unknown>, string?];
 
 const JMAP_CORE_CAP = 'urn:ietf:params:jmap:core';
 const JMAP_MAIL_CAP = 'urn:ietf:params:jmap:mail';
@@ -117,7 +119,7 @@ const createMultipartAlternativeBody = (text: string, html: string) => ({
     },
 });
 
-const postJmapMethodCalls = async (apiUrl: string, authorization: string, methodCalls: Array<[string, any, string?]>) => {
+const postJmapMethodCalls = async (apiUrl: string, authorization: string, methodCalls: Array<[string, unknown, string?]>) => {
     const response = await fetch(apiUrl, {
         method: 'POST',
         headers: {
@@ -149,7 +151,7 @@ const resolveJmapIdentityId = async (apiUrl: string, authorization: string, acco
     ]]);
 
     const identityResult = response.methodResponses?.find(([method]) => method === 'Identity/get')?.[1];
-    const identities = identityResult?.list || [];
+    const identities = (Array.isArray(identityResult?.list) ? identityResult.list : []) as Array<{ id?: string; email?: string }>;
     const matchingIdentity = identities.find((identity: { id?: string; email?: string }) => {
         if (!identity?.email) {
             return false;
@@ -183,7 +185,7 @@ const resolveDraftMailboxId = async (apiUrl: string, authorization: string, acco
     ]]);
 
     const mailboxResult = response.methodResponses?.find(([method]) => method === 'Mailbox/get')?.[1];
-    const mailboxes = mailboxResult?.list || [];
+    const mailboxes = (Array.isArray(mailboxResult?.list) ? mailboxResult.list : []) as Array<{ id?: string; role?: string; name?: string }>;
 
     const draftMailbox = mailboxes.find((mailbox: { id?: string; role?: string; name?: string }) => mailbox?.role === 'drafts')
         || mailboxes.find((mailbox: { id?: string; role?: string; name?: string }) => mailbox?.name?.toLowerCase() === 'drafts');
@@ -278,8 +280,37 @@ export default {
     // The form's /api/send request lands here; other requests reach preflight or static assets below.
     if (url.pathname === '/api/send' && request.method === 'POST') {
       try {
-        const body = (await request.json()) as { name: string; email: string; message: string };
-        const { name, email, message } = body;
+        const origin = request.headers.get('Origin');
+        if (origin && origin !== 'https://platour.net' && origin !== url.origin) {
+          return Response.json({ success: false, error: 'Origin not allowed' }, { status: 403 });
+        }
+        if (Number(request.headers.get('Content-Length') || 0) > 12000) {
+          return Response.json({ success: false, error: 'Message too long' }, { status: 413 });
+        }
+        const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+        const { success: allowed } = await env.CONTACT_RATE_LIMITER.limit({ key: ip });
+        if (!allowed) return Response.json({ success: false, error: 'Too many requests. Try again later.' }, { status: 429 });
+        const rawBody = await request.text();
+        if (rawBody.length > 12000) return Response.json({ success: false, error: 'Message too long' }, { status: 413 });
+        const body = JSON.parse(rawBody) as Record<string, unknown>;
+        const name = body.name;
+        const email = body.email;
+        const message = body.message;
+        const token = body.turnstileToken;
+        if (typeof name !== 'string' || typeof email !== 'string' || typeof message !== 'string'
+          || name.length > 100 || email.length > 254 || message.length > 5000) {
+          return Response.json({ success: false, error: 'Invalid form fields' }, { status: 400 });
+        }
+        if (!env.TURNSTILE_SECRET_KEY || typeof token !== 'string' || !token || token.length > 2048) {
+          return Response.json({ success: false, error: 'Verification unavailable' }, { status: 503 });
+        }
+        const verification = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+          method: 'POST',
+          body: new URLSearchParams({ secret: env.TURNSTILE_SECRET_KEY, response: token, remoteip: ip }),
+        });
+        if (!verification.ok || !(await verification.json() as { success: boolean }).success) {
+          return Response.json({ success: false, error: 'Verification failed. Please try again.' }, { status: 403 });
+        }
         const safeName = escapeHtml(String(name ?? ''));
         const safeEmail = escapeHtml(String(email ?? ''));
         const safeMessage = escapeHtml(String(message ?? ''));
@@ -369,93 +400,16 @@ ${message}
 Initiate Reply: ${email}
 `;
 
-        const userSubject = 'TRANSMISSION_RECEIVED // PEPIJN_LATOUR';
-        const userHtmlBody = `
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-</head>
-<body style="margin: 0; padding: 0; background-color: #121212; font-family: monospace, sans-serif; color: #ffffff;">
-    <table role="presentation" style="width: 100%; border-collapse: collapse;">
-        <tr>
-            <td style="padding: 40px 20px;">
-                <table role="presentation" style="max-width: 600px; margin: 0 auto; background-color: #121212; border: 4px solid #FF7A00; border-collapse: collapse;">
-                    <tr>
-                        <td style="background-color: #FF7A00; padding: 20px 30px; text-align: center;">
-                            <h1 style="margin: 0; font-size: 32px; font-weight: bold; color: #121212; text-transform: uppercase; letter-spacing: 4px;">PEPIJN</h1>
-                            <p style="margin: 5px 0 0 0; font-size: 12px; color: #121212; font-weight: bold; letter-spacing: 2px;">UX/UI DESIGNER & WEB-DEVELOPER</p>
-                        </td>
-                    </tr>
-                    <tr>
-                        <td style="padding: 40px;">
-                            <h2 style="margin: 0 0 20px; font-size: 20px; font-weight: bold; color: #FF7A00; text-transform: uppercase;">TRANSMISSION_SUCCESS</h2>
-                            <p style="margin: 0 0 20px; font-size: 14px; line-height: 1.6; opacity: 0.9;">
-                                Greeting ${safeName},<br><br>
-                                Your data packet has been successfully received by the system. I will review the parameters and process a response within 24 standard cycles.
-                            </p>
-
-                            <div style="background-color: rgba(255,255,255,0.05); border-left: 2px solid #FF7A00; padding: 20px; margin-top: 30px;">
-                                <h3 style="margin: 0 0 15px; font-size: 12px; font-weight: bold; color: #FF7A00; text-transform: uppercase; letter-spacing: 1px;">[PAYLOAD_SUMMARY]</h3>
-                                <table role="presentation" style="width: 100%; border-collapse: collapse;">
-                                    <tr>
-                                        <td style="padding: 5px 0; color: rgba(255,255,255,0.5); font-size: 12px; width: 100px;">ENDPOINT:</td>
-                                        <td style="padding: 5px 0; font-size: 12px; font-weight: bold;">${safeEmail}</td>
-                                    </tr>
-                                    <tr>
-                                        <td style="padding: 5px 0; color: rgba(255,255,255,0.5); font-size: 12px; width: 100px;">TIMESTAMP:</td>
-                                        <td style="padding: 5px 0; font-size: 12px;">${new Date().toISOString()}</td>
-                                    </tr>
-                                </table>
-                            </div>
-                        </td>
-                    </tr>
-                    <tr>
-                        <td style="background-color: #121212; border-top: 2px solid rgba(255,122,0,0.3); padding: 20px 30px; text-align: center;">
-                            <p style="margin: 0 0 10px; font-size: 14px; font-weight: bold; color: #FF7A00; text-transform: uppercase;">PEPIJN_LATOUR</p>
-                            <p style="margin: 0; font-size: 10px; opacity: 0.4; text-transform: uppercase; letter-spacing: 1px;">
-                                END_OF_TRANSMISSION
-                            </p>
-                        </td>
-                    </tr>
-                </table>
-            </td>
-        </tr>
-    </table>
-</body>
-</html>`;
-
-        const userTextBody = `
-TRANSMISSION_SUCCESS // PEPIJN
-UX/UI DESIGNER & WEB-DEVELOPER
-============================================
-
-Greeting ${name},
-
-Your data packet has been successfully received by the system. I will review the parameters and process a response within 24 standard cycles.
-
-[PAYLOAD_SUMMARY]
-ENDPOINT: ${email}
-TIMESTAMP: ${new Date().toISOString()}
-
-============================================
-PEPIJN_LATOUR
-END_OF_TRANSMISSION
-`;
-
         // With no mail credentials, report simulated success without sending email.
         const hasJmapAuth = Boolean(env.JMAP_API_TOKEN || (env.JMAP_USERNAME && env.JMAP_APP_PASSWORD));
         const hasJmapConfig = Boolean(hasJmapAuth && (env.JMAP_MAIL_FROM || env.FROM_EMAIL));
 
         if (!hasJmapConfig) {
-          console.warn('JMAP environment variables missing. Simulation mode active.');
-          return new Response(JSON.stringify({ success: true, warning: 'JMAP not configured, email simulated.' }), {
-            headers: { 'Content-Type': 'application/json' },
-          });
+          throw new Error('Mail service is not configured');
         }
 
-        const adminRecipient = env.CONTACT_EMAIL || 'info@sitesculpt.net';
+        const adminRecipient = env.CONTACT_EMAIL;
+        if (!adminRecipient) throw new Error('CONTACT_EMAIL is not configured');
 
         // Send admin notification
         await sendEmailViaJmap(env, {
@@ -466,20 +420,12 @@ END_OF_TRANSMISSION
             html: adminHtmlBody,
         });
 
-        // Send user confirmation
-        await sendEmailViaJmap(env, {
-            to: email,
-            subject: userSubject,
-            text: userTextBody,
-            html: userHtmlBody,
-        });
-
         return new Response(JSON.stringify({ success: true }), {
           headers: { 'Content-Type': 'application/json' },
         });
-      } catch (error: any) {
+      } catch (error: unknown) {
         console.error('Email API error:', error);
-        return new Response(JSON.stringify({ success: false, error: error.message || 'Unknown error' }), {
+        return new Response(JSON.stringify({ success: false, error: error instanceof Error ? error.message : 'Unknown error' }), {
           status: 500,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -487,17 +433,21 @@ END_OF_TRANSMISSION
     }
 
     // Handle OPTIONS for CORS
-    if (request.method === 'OPTIONS') {
+    if (url.pathname === '/api/send' && request.method === 'OPTIONS') {
       return new Response(null, {
         headers: {
-          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Origin': 'https://platour.net',
           'Access-Control-Allow-Methods': 'POST, OPTIONS',
           'Access-Control-Allow-Headers': 'Content-Type',
         },
       });
     }
 
-    // Default: Serve frontend assets
-    return env.ASSETS.fetch(request);
+    // This is a one-page site; unknown paths must not look like successful pages.
+    const asset = await env.ASSETS.fetch(request);
+    if (request.method === 'GET' && url.pathname !== '/' && asset.headers.get('Content-Type')?.includes('text/html')) {
+      return new Response('Not found', { status: 404 });
+    }
+    return asset;
   },
 };

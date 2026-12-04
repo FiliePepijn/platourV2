@@ -131,6 +131,7 @@ function App() {
   return (
     <div className={`story font-satoshi text-white selection:bg-(--brand-orange) selection:text-[#121212] ${particleTitles ? 'story--particle-titles' : ''}`}>
       {/* The transparent particle canvas sits over chapter copy, below the fixed controls. */}
+      <a href="#main-content" className="skip-link">Skip to content</a>
       <StoryCanvas />
 
       <header className="fixed inset-x-0 top-0 z-40 flex items-center justify-between px-4 py-4 font-brutalist-mono text-[10px] uppercase tracking-[0.2em] md:px-8">
@@ -152,6 +153,7 @@ function App() {
       </nav>
 
       <main
+        id="main-content" tabIndex={-1}
         className="relative z-10"
         onClick={(event) => {
           if (event.target instanceof Element && event.target.closest('a, button, input, textarea, select, iframe, label')) return
@@ -164,7 +166,7 @@ function App() {
             <span className="block">PEPIJN</span>
             <span className="block">LATOUR</span>
           </h1>
-          <p className="section-details mt-8 animate-pulse font-brutalist-mono text-[10px] uppercase tracking-[0.3em] text-white/50">Scroll to decode ↓</p>
+          <p className="section-details mt-8 animate-pulse font-brutalist-mono text-[10px] uppercase tracking-[0.3em] text-white/60">Scroll to decode ↓</p>
           </div>
         </Chapter>
 

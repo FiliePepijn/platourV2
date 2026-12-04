@@ -39,52 +39,21 @@ export function build(count: number, fill: (i: number, rnd: () => number, out: T
 
 // ---------------------------------------------------------------- you
 
-/**
- * Reads the x, y, z of a PCD point cloud (ascii or binary float32). A few lines here instead of
- * three's PCDLoader, which drags the whole WebGL build of three into the engine bundle.
- */
+/** Fetch the scan and parse it off the main thread. */
 export async function loadPCD(url: string) {
   const response = await fetch(url)
   if (!response.ok) throw new Error(`${url}: ${response.status}`)
   const buffer = await response.arrayBuffer()
-  const bytes = new Uint8Array(buffer)
-  // The header is ascii and ends with the DATA line.
-  let end = 0
-  let header = ''
-  for (let line = ''; end < bytes.length; end++) {
-    const c = bytes[end]
-    if (c !== 10) { line += String.fromCharCode(c); continue }
-    header += line + '\n'
-    if (line.startsWith('DATA')) { end++; break }
-    line = ''
-  }
-  const field = (key: string) => header.match(new RegExp(`^${key} (.*)$`, 'm'))?.[1].trim().split(/\s+/) ?? []
-  const fields = field('FIELDS')
-  const sizes = field('SIZE').map(Number)
-  const types = field('TYPE')
-  const counts = field('COUNT').map(Number)
-  const points = Number(field('POINTS')[0])
-  const format = field('DATA')[0]
-  const axes = ['x', 'y', 'z'].map((a) => fields.indexOf(a))
-  if (axes.includes(-1) || !points) throw new Error(`${url}: no x y z`)
-  const out = new Float32Array(points * 3)
-  if (format === 'ascii') {
-    const rows = new TextDecoder().decode(bytes.subarray(end)).split('\n').filter((r) => r.trim())
-    for (let i = 0; i < points; i++) {
-      const values = rows[i].trim().split(/\s+/)
-      for (let a = 0; a < 3; a++) out[i * 3 + a] = parseFloat(values[axes[a]])
+  const worker = new Worker(new URL('./pcd.worker.ts', import.meta.url), { type: 'module' })
+  return new Promise<Float32Array>((resolve, reject) => {
+    worker.onmessage = (event: MessageEvent<Float32Array | { error: string }>) => {
+      worker.terminate()
+      if (event.data instanceof Float32Array) resolve(event.data)
+      else reject(new Error(event.data.error))
     }
-  } else if (format === 'binary') {
-    const offsets: number[] = []
-    let stride = 0
-    fields.forEach((_f, k) => { offsets.push(stride); stride += sizes[k] * (counts[k] || 1) })
-    if (axes.some((k) => types[k] !== 'F' || sizes[k] !== 4)) throw new Error(`${url}: x y z are not float32`)
-    const view = new DataView(buffer, end)
-    for (let i = 0; i < points; i++) {
-      for (let a = 0; a < 3; a++) out[i * 3 + a] = view.getFloat32(i * stride + offsets[axes[a]], true)
-    }
-  } else throw new Error(`${url}: unsupported PCD data "${format}"`)
-  return out
+    worker.onerror = (error) => { worker.terminate(); reject(error) }
+    worker.postMessage(buffer, [buffer])
+  })
 }
 
 async function headShape(count: number): Promise<Shape> {
@@ -194,7 +163,7 @@ async function artworkShape(
  * Uses the supplied wordmark images so the letters never fall back to a generated typeface.
  */
 async function superlocalShape(count: number): Promise<Shape> {
-  const files = Array.from({ length: 8 }, (_, i) => `/images/superlocal-${i + 1}.png`)
+  const files = Array.from({ length: 8 }, (_, i) => `/images/superlocal-${i + 1}.webp`)
   const characterCount = 10
   const characterCounts = Array.from({ length: characterCount }, (_, i) => Math.floor(count / characterCount) + (i < count % characterCount ? 1 : 0))
   const characterVariants: CharacterVariants[] = []

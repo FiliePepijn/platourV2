@@ -10,7 +10,8 @@
     "capture-og": "bun screenshot.js",
     "preview": "bun run build && wrangler dev",
     "deploy": "bun run build && wrangler deploy",
-    "deploy:preview": "bun run build && wrangler preview"
+    "deploy:preview": "bun run build && wrangler preview",
+    "test": "bun test"
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",

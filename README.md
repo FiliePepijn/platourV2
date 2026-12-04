@@ -22,16 +22,19 @@ bun install --frozen-lockfile
 bun dev
 ```
 
-`bun run build` typechecks and builds the client and Worker. `bun run lint` runs ESLint.
+`bun run build` typechecks and builds the client and Worker. `bun run lint` runs ESLint; `bun run test` checks the contact endpoint.
 
 ## Deploy
 
 `bun run deploy` builds and deploys the production Worker to `platour.net`. `bun run deploy:preview` creates an isolated Worker Preview for the current branch. Preview deployments need their own secrets.
 
+Before deploying, create a Cloudflare Turnstile widget for `platour.net`. Set `VITE_TURNSTILE_SITE_KEY` in the build environment (see `.env.example`) and set `TURNSTILE_SECRET_KEY` as a Wrangler secret. Both are required; the form stays disabled without the site key and the Worker rejects submissions without the secret. Configure both for Worker Previews as well. The `CONTACT_RATE_LIMITER` binding in `wrangler.jsonc` permits five submissions per IP per minute at each Cloudflare location.
+
 The Worker uses these environment values for contact mail:
 
 | Name | Purpose |
 | --- | --- |
+| `TURNSTILE_SECRET_KEY` | Server-side Turnstile validation secret |
 | `JMAP_API_TOKEN` | Fastmail token with Email and Email submission access |
 | `JMAP_MAIL_FROM` | Sender address configured as a Fastmail identity |
 | `CONTACT_EMAIL` | Recipient for contact submissions |

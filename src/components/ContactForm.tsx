@@ -1,6 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 
 export default function ContactForm() {
+  const turnstileHost = useRef<HTMLDivElement>(null)
+  const [turnstileToken, setTurnstileToken] = useState('')
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -10,19 +12,41 @@ export default function ContactForm() {
   const [status, setStatus] = useState<'idle' | 'sending' | 'success' | 'error'>('idle')
   const [errorMessage, setErrorMessage] = useState('')
 
+  useEffect(() => {
+    const sitekey = import.meta.env.VITE_TURNSTILE_SITE_KEY
+    if (!sitekey || !turnstileHost.current) return
+    const container = turnstileHost.current
+    const script = document.createElement('script')
+    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+    script.async = true
+    let widgetId: string | undefined
+    let cancelled = false
+    script.onload = () => {
+      if (cancelled) return
+      widgetId = window.turnstile?.render(container, {
+        sitekey,
+        callback: setTurnstileToken,
+        'expired-callback': () => setTurnstileToken(''),
+        'error-callback': () => setTurnstileToken(''),
+      })
+    }
+    document.head.appendChild(script)
+    return () => { cancelled = true; script.remove(); if (widgetId) window.turnstile?.remove(widgetId) }
+  }, [])
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
     setStatus('sending')
     setErrorMessage('')
 
     try {
-      // Send the form to our Worker; it handles validation and the two emails.
+      // The Worker validates the challenge and sends the notification.
       const response = await fetch('/api/send', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({ ...formData, turnstileToken }),
       })
 
       const result = await response.json()
@@ -31,13 +55,17 @@ export default function ContactForm() {
         // Clear the fields only after the server reports success.
         setStatus('success')
         setFormData({ name: '', email: '', message: '' })
+        setTurnstileToken('')
+        window.turnstile?.reset()
       } else {
         throw new Error(result.error || 'Failed to send transmission.')
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Submission error:', err)
       setStatus('error')
-      setErrorMessage(err.message || 'TRANSMISSION_FAILED: Connection interrupt.')
+      setTurnstileToken('')
+      window.turnstile?.reset()
+      setErrorMessage(err instanceof Error ? err.message : 'TRANSMISSION_FAILED: Connection interrupt.')
     }
   }
 
@@ -74,6 +102,7 @@ export default function ContactForm() {
                 onChange={handleChange}
                 placeholder="NAME_NULL" 
                 required
+                maxLength={100}
                 className="w-full bg-white/5 border-2 border-white/10 p-3 font-satoshi font-black text-base md:text-xl focus:border-(--brand-orange) focus:outline-none transition-colors placeholder:opacity-20"
               />
             </div>
@@ -88,6 +117,7 @@ export default function ContactForm() {
                 onChange={handleChange}
                 placeholder="EMAIL@SYSTEM.COM" 
                 required
+                maxLength={254}
                 className="w-full bg-white/5 border-2 border-white/20 p-3 font-satoshi font-black text-base md:text-xl focus:border-(--brand-orange) focus:outline-none transition-colors placeholder:opacity-20"
               />
             </div>
@@ -102,13 +132,16 @@ export default function ContactForm() {
                 onChange={handleChange}
                 placeholder="DESCRIBE_PROJECT_PARAMETERS" 
                 required
+                maxLength={5000}
                 className="w-full bg-white/5 border-2 border-white/20 p-3 font-satoshi font-black text-base md:text-xl focus:border-(--brand-orange) focus:outline-none transition-colors placeholder:opacity-20"
               />
             </div>
             
+            <div ref={turnstileHost} aria-label="Spam verification" />
+            {!import.meta.env.VITE_TURNSTILE_SITE_KEY && <p role="status">Contact form verification is unavailable.</p>}
             <button 
               type="submit" 
-              disabled={status === 'sending'}
+              disabled={status === 'sending' || !turnstileToken}
               className="group w-full py-4 bg-(--brand-orange) text-[#121212] text-xl md:text-2xl font-clash tracking-tighter font-bold uppercase hover:bg-white transition-colors relative overflow-hidden disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <span className="relative z-10">

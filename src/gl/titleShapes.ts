@@ -4,7 +4,7 @@ import { build, type Shape } from './shapes'
 
 /** Pacaembu letterforms sampled into the same xyzw home positions as the logo particles. */
 export async function createTitleShapes(count: number): Promise<Shape[]> {
-  await document.fonts.load('700 100px pacaembu', 'SUPER LOCAL').catch(() => [])
+  await document.fonts.load('700 100px Clash Display', 'SUPER LOCAL').catch(() => [])
   const empty = build(count, (_i, _rnd, point) => point.set(0, 0, 0, 0))
   const cache = new Map<string, Shape>()
 
@@ -19,7 +19,7 @@ export async function createTitleShapes(count: number): Promise<Shape[]> {
     canvas.width = 900
     canvas.height = 240
     const ctx = canvas.getContext('2d', { willReadFrequently: true })!
-    ctx.font = '700 100px pacaembu'
+    ctx.font = '700 100px Clash Display'
     ctx.textAlign = 'left'
     ctx.textBaseline = 'alphabetic'
     ctx.fillStyle = '#fff'
